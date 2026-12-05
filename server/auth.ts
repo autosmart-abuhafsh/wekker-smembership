@@ -211,3 +211,71 @@ export function resolveOptionalAuthUser(req: AuthenticatedRequest): Authenticate
   if (!user || user.status !== 'active') return null;
   return user;
 }
+
+export function verifyConstantTimeText(input: string, expected: string): boolean {
+  const a = Buffer.from(input, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length || a.length === 0) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+interface SettingsUnlockPayload {
+  scope: 'settings_unlock';
+  uid: number;
+  exp: number;
+}
+
+export function signSettingsUnlockToken(uid: number, ttlMs = 1000 * 60 * 30): string {
+  const payload: SettingsUnlockPayload = {
+    scope: 'settings_unlock',
+    uid,
+    exp: Date.now() + ttlMs,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', getSigningSecret()).update(`settings:${encoded}`).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+export function verifySettingsUnlockToken(token: string, expectedUid: number): boolean {
+  if (!token || typeof token !== 'string') return false;
+  const dotIdx = token.indexOf('.');
+  if (dotIdx <= 0) return false;
+  const encoded = token.slice(0, dotIdx);
+  const sig = token.slice(dotIdx + 1);
+  if (!encoded || !sig) return false;
+
+  const expectedSig = crypto
+    .createHmac('sha256', getSigningSecret())
+    .update(`settings:${encoded}`)
+    .digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return false;
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as SettingsUnlockPayload;
+    if (!parsed || parsed.scope !== 'settings_unlock') return false;
+    if (parsed.uid !== expectedUid) return false;
+    if (typeof parsed.exp !== 'number' || Date.now() > parsed.exp) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function requireSettingsUnlock(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  if (!req.authUser) {
+    return res.status(401).json({ error: 'Autentikasi diperlukan.' });
+  }
+  const rawToken = String(req.headers['x-settings-token'] || '').trim();
+  if (!verifySettingsUnlockToken(rawToken, req.authUser.id)) {
+    return res.status(403).json({
+      error: 'Masukkan password Pengaturan terlebih dahulu untuk mengakses fitur ini.',
+      settingsLocked: true,
+    });
+  }
+  next();
+}
+

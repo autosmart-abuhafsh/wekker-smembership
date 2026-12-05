@@ -196,6 +196,8 @@ export function initDatabase() {
     activeDays: '60',
     loyalMinTransactions: '5',
     loyalMinSpend: '250000',
+    settings_pin_hash:
+      'd6387fce93e3d54cb9ac6339c8ada779:391eb5b23fcb85bc63ac8817dc514ab03adf2b625bfa695376c3a99d353554acc0bd92329b094cb2cf81e405fd1a8a6b908ff9b58dea20cc1a97d1b2f3362829',
   };
 
   const insertSetting = db.prepare(`

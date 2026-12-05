@@ -10,9 +10,12 @@ import {
   hashPassword,
   requireAuth,
   requireRole,
+  requireSettingsUnlock,
   resolveOptionalAuthUser,
   setSessionCookie,
   signSessionToken,
+  signSettingsUnlockToken,
+  verifyConstantTimeText,
   verifyPassword,
   type AuthenticatedRequest,
 } from './server/auth.ts';
@@ -265,9 +268,10 @@ app.post('/api/auth/register', (req, res) => {
 });
 
 app.post('/api/auth/login', (req, res) => {
-  const { identifier, password } = req.body || {};
+  const { identifier, password, loginChannel } = req.body || {};
   const rawId = String(identifier || '').trim();
   const rawPw = String(password || '');
+  const channel = loginChannel === 'member' || loginChannel === 'owner' ? loginChannel : undefined;
 
   if (!rawId || !rawPw) {
     return res.status(400).json({ error: 'Masukkan email / nomor WhatsApp dan password.' });
@@ -286,6 +290,18 @@ app.post('/api/auth/login', (req, res) => {
   }
   if (userRow.status !== 'active') {
     return res.status(403).json({ error: 'Akun Anda sedang dinonaktifkan. Hubungi pengelola Wekker’s.' });
+  }
+
+  const isStaffAccount = userRow.role === 'owner' || userRow.role === 'admin' || userRow.role === 'kasir';
+  if (channel === 'member' && isStaffAccount) {
+    return res.status(403).json({
+      error: 'Akun ini terdaftar sebagai Owner/Staf. Silakan masuk melalui portal Login Owner.',
+    });
+  }
+  if (channel === 'owner' && !isStaffAccount) {
+    return res.status(403).json({
+      error: 'Akun ini terdaftar sebagai Member. Silakan masuk melalui portal Login Member.',
+    });
   }
 
   logActivity(userRow.id, userRow.name, userRow.role, 'Login', `${userRow.name} (${userRow.role}) berhasil masuk.`);
@@ -1971,7 +1987,53 @@ app.get('/api/settings', requireAuth, requireRole('owner', 'admin', 'kasir'), (_
   res.json({ settings: getBusinessSettings() });
 });
 
-app.put('/api/settings', requireAuth, requireRole('owner', 'admin'), (req: AuthenticatedRequest, res) => {
+app.post('/api/settings/verify-password', requireAuth, requireRole('owner', 'admin'), (req: AuthenticatedRequest, res) => {
+  const actor = req.authUser!;
+  const rawPassword = String(req.body?.password || '').trim();
+  if (!rawPassword) {
+    return res.status(400).json({ error: 'Masukkan password Pengaturan.' });
+  }
+
+  const envPin = process.env.SETTINGS_ACCESS_PASSWORD?.trim();
+  let matched = false;
+  if (envPin) {
+    matched = verifyConstantTimeText(rawPassword, envPin);
+  } else {
+    const storedHash = readSettingValue('settings_pin_hash');
+    matched = storedHash ? verifyPassword(rawPassword, storedHash) : false;
+  }
+
+  if (!matched) {
+    return res.status(403).json({ error: 'Password Pengaturan tidak sesuai.' });
+  }
+
+  logActivity(actor.id, actor.name, actor.role, 'Akses Pengaturan', `${actor.name} membuka menu Pengaturan.`);
+  const unlockToken = signSettingsUnlockToken(actor.id);
+  return res.json({
+    unlocked: true,
+    unlockToken,
+    expiresInSeconds: 1800,
+    usesEnvOverride: Boolean(envPin),
+  });
+});
+
+app.put('/api/settings/access-password', requireAuth, requireRole('owner', 'admin'), requireSettingsUnlock, (req: AuthenticatedRequest, res) => {
+  const actor = req.authUser!;
+  if (process.env.SETTINGS_ACCESS_PASSWORD?.trim()) {
+    return res.status(400).json({
+      error: 'Password Pengaturan dikunci melalui variabel lingkungan server SETTINGS_ACCESS_PASSWORD.',
+    });
+  }
+  const newPassword = String(req.body?.newPassword || '').trim();
+  if (newPassword.length < 4 || newPassword.length > 64) {
+    return res.status(400).json({ error: 'Password Pengaturan baru harus 4–64 karakter.' });
+  }
+  upsertSettingValue('settings_pin_hash', hashPassword(newPassword));
+  logActivity(actor.id, actor.name, actor.role, 'Ubah Password Pengaturan', `${actor.name} memperbarui password akses menu Pengaturan.`);
+  return res.json({ ok: true });
+});
+
+app.put('/api/settings', requireAuth, requireRole('owner', 'admin'), requireSettingsUnlock, (req: AuthenticatedRequest, res) => {
   const actor = req.authUser!;
   const allowedKeys = [
     'businessName',
@@ -2002,7 +2064,7 @@ app.put('/api/settings', requireAuth, requireRole('owner', 'admin'), (req: Authe
   res.json({ settings: getBusinessSettings() });
 });
 
-app.get('/api/backup/export', requireAuth, requireRole('owner', 'admin'), (req: AuthenticatedRequest, res) => {
+app.get('/api/backup/export', requireAuth, requireRole('owner', 'admin'), requireSettingsUnlock, (req: AuthenticatedRequest, res) => {
   const actor = req.authUser!;
   logActivity(actor.id, actor.name, actor.role, 'Backup Database', `${actor.name} mengunduh backup JSON seluruh data Wekker's.`);
   const payload = {
@@ -2023,7 +2085,7 @@ app.get('/api/backup/export', requireAuth, requireRole('owner', 'admin'), (req: 
   res.send(JSON.stringify(payload, null, 2));
 });
 
-app.post('/api/admin/seed-demo', requireAuth, requireRole('owner', 'admin'), (_req, res) => {
+app.post('/api/admin/seed-demo', requireAuth, requireRole('owner', 'admin'), requireSettingsUnlock, (_req, res) => {
   try {
     const result = seedDemoDataset({ includeAccounts: false });
     if (result.skipped) {
@@ -2126,7 +2188,7 @@ async function callAppsScriptEndpoint<T = Record<string, any>>(
 }
 
 function buildAppsScriptSnapshot() {
-  const settingsRows = db.prepare("SELECT setting_key, setting_value, updated_at FROM settings WHERE setting_key NOT IN ('appsScriptSecret')").all();
+  const settingsRows = db.prepare("SELECT setting_key, setting_value, updated_at FROM settings WHERE setting_key NOT IN ('appsScriptSecret', 'settings_pin_hash')").all();
   const pointSettingsRows = db.prepare('SELECT * FROM point_settings').all();
   const members = getEnrichedMembers().map((m) => ({
     id: m.id,
@@ -2223,11 +2285,11 @@ function triggerAutoSyncIfEnabled(triggeredBy?: string) {
     });
 }
 
-app.get('/api/integrations/apps-script', requireAuth, requireRole('owner', 'admin'), (_req, res) => {
+app.get('/api/integrations/apps-script', requireAuth, requireRole('owner', 'admin'), requireSettingsUnlock, (_req, res) => {
   res.json({ config: toPublicAppsScriptConfig() });
 });
 
-app.put('/api/integrations/apps-script', requireAuth, requireRole('owner', 'admin'), (req: AuthenticatedRequest, res) => {
+app.put('/api/integrations/apps-script', requireAuth, requireRole('owner', 'admin'), requireSettingsUnlock, (req: AuthenticatedRequest, res) => {
   const actor = req.authUser!;
   const rawUrl = String(req.body?.webAppUrl ?? '').trim();
   const rawSecret = typeof req.body?.secretToken === 'string' ? req.body.secretToken.trim() : '';
@@ -2266,7 +2328,7 @@ app.put('/api/integrations/apps-script', requireAuth, requireRole('owner', 'admi
   res.json({ config: toPublicAppsScriptConfig() });
 });
 
-app.post('/api/integrations/apps-script/test', requireAuth, requireRole('owner', 'admin'), async (_req, res) => {
+app.post('/api/integrations/apps-script/test', requireAuth, requireRole('owner', 'admin'), requireSettingsUnlock, async (_req, res) => {
   const cfg = getAppsScriptInternalConfig();
   if (!cfg.webAppUrl) {
     return res.status(400).json({ error: 'Masukkan dan simpan URL Web App Apps Script terlebih dahulu.' });
@@ -2288,7 +2350,7 @@ app.post('/api/integrations/apps-script/test', requireAuth, requireRole('owner',
   }
 });
 
-app.post('/api/integrations/apps-script/sync', requireAuth, requireRole('owner', 'admin'), async (req: AuthenticatedRequest, res) => {
+app.post('/api/integrations/apps-script/sync', requireAuth, requireRole('owner', 'admin'), requireSettingsUnlock, async (req: AuthenticatedRequest, res) => {
   const actor = req.authUser!;
   try {
     const result = await pushSnapshotToAppsScript();
@@ -2307,7 +2369,7 @@ app.post('/api/integrations/apps-script/sync', requireAuth, requireRole('owner',
   }
 });
 
-app.post('/api/integrations/apps-script/pull', requireAuth, requireRole('owner', 'admin'), async (_req, res) => {
+app.post('/api/integrations/apps-script/pull', requireAuth, requireRole('owner', 'admin'), requireSettingsUnlock, async (_req, res) => {
   const cfg = getAppsScriptInternalConfig();
   if (!cfg.webAppUrl || !cfg.secretToken) {
     return res.status(400).json({ error: 'Simpan URL Web App dan Secret Token sebelum memeriksa isi Google Sheets.' });

@@ -270,3 +270,13 @@ export function buildMemberCardPdfFilename(memberCode: string): string {
   return `Kartu-Member-${safeCode}.pdf`;
 }
 
+export function resolveRelativeAssetPath(assetPath: string, baseUrl = './'): string {
+  const clean = String(assetPath || '').trim();
+  if (!clean) return '';
+  if (/^(https?:\/\/|data:|blob:)/i.test(clean)) {
+    return clean;
+  }
+  const normalizedPath = clean.replace(/^(\.\/|\/)+/, '');
+  const normalizedBase = baseUrl ? (baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`) : './';
+  return `${normalizedBase}${normalizedPath}`;
+}

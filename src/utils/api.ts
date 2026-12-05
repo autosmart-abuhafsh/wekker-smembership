@@ -1,4 +1,4 @@
-import { escapeCsvCell } from '../shared/loyalty.ts';
+import { escapeCsvCell, resolveRelativeAssetPath } from '../shared/loyalty.ts';
 
 let inMemoryToken: string | null = null;
 
@@ -8,6 +8,11 @@ export function setAuthToken(token: string | null) {
 
 export function getAuthToken(): string | null {
   return inMemoryToken;
+}
+
+export function resolveAssetUrl(assetPath: string): string {
+  const baseUrl = import.meta.env.BASE_URL || './';
+  return resolveRelativeAssetPath(assetPath, baseUrl);
 }
 
 export class ApiError extends Error {
@@ -72,3 +77,4 @@ export function toWhatsAppUrl(phone: string, text?: string): string {
   const query = text ? `?text=${encodeURIComponent(text)}` : '';
   return `https://wa.me/${intl}${query}`;
 }
+
