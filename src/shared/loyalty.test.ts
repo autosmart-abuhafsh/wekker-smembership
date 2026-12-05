@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildMemberCardPdfFilename,
   calculateEarnedPoints,
   classifyMemberCategory,
   computeTransactionTotals,
@@ -156,4 +157,11 @@ test('validateAppsScriptUrl enforces strict HTTPS allowlist for Google Apps Scri
   assert.equal(validateAppsScriptUrl('https://evil.example.com/macros/s/1/exec').valid, false);
   assert.equal(validateAppsScriptUrl('https://script.google.com/home').valid, false);
 });
+
+test('buildMemberCardPdfFilename sanitizes member codes cleanly', () => {
+  assert.equal(buildMemberCardPdfFilename('WKR-2026-0004'), 'Kartu-Member-WKR-2026-0004.pdf');
+  assert.equal(buildMemberCardPdfFilename(' wkr 2026/001 '), 'Kartu-Member-WKR-2026-001.pdf');
+  assert.equal(buildMemberCardPdfFilename(''), 'Kartu-Member-MEMBER.pdf');
+});
+
 

@@ -260,3 +260,13 @@ export function validateAppsScriptUrl(rawUrl: string): {
   return { valid: true, normalizedUrl: parsed.toString() };
 }
 
+export function buildMemberCardPdfFilename(memberCode: string): string {
+  const safeCode =
+    String(memberCode || 'MEMBER')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'MEMBER';
+  return `Kartu-Member-${safeCode}.pdf`;
+}
+

@@ -75,7 +75,7 @@ export const StaffPortal: React.FC<StaffPortalProps> = ({ user, onLogout }) => {
     { id: 'reports', label: 'Laporan', icon: <FileSpreadsheet className="w-4 h-4" />, roles: ['owner', 'admin'] },
     { id: 'admins', label: 'Manajemen Admin', icon: <Shield className="w-4 h-4" />, roles: ['owner'] },
     { id: 'logs', label: 'Riwayat Aktivitas', icon: <Activity className="w-4 h-4" />, roles: ['owner', 'admin'] },
-    { id: 'settings', label: 'Pengaturan', icon: <Settings className="w-4 h-4" />, roles: ['owner'] },
+    { id: 'settings', label: 'Pengaturan', icon: <Settings className="w-4 h-4" />, roles: ['owner', 'admin'] },
   ];
 
   const allowedMenus = menuItems.filter((item) =>

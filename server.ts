@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
-import { createServer as createViteServer } from 'vite';
 import { db, initDatabase, logActivity } from './server/db.ts';
 import {
   clearSessionCookie,
@@ -43,7 +42,15 @@ initDatabase();
 
 const app = express();
 app.set('trust proxy', true);
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '2mb' }));
+
+app.get('/api/health', (_req, res) => {
+  res.json({
+    ok: true,
+    runtime: process.env.VERCEL ? 'vercel' : 'node',
+    node: process.version,
+  });
+});
 
 function mapUser(u: {
   id: number;
@@ -1964,8 +1971,8 @@ app.get('/api/settings', requireAuth, requireRole('owner', 'admin', 'kasir'), (_
   res.json({ settings: getBusinessSettings() });
 });
 
-app.put('/api/settings', requireAuth, requireRole('owner'), (req: AuthenticatedRequest, res) => {
-  const owner = req.authUser!;
+app.put('/api/settings', requireAuth, requireRole('owner', 'admin'), (req: AuthenticatedRequest, res) => {
+  const actor = req.authUser!;
   const allowedKeys = [
     'businessName',
     'brandName',
@@ -1991,13 +1998,13 @@ app.put('/api/settings', requireAuth, requireRole('owner'), (req: AuthenticatedR
       upsert.run(key, String(req.body[key]).trim(), now);
     }
   }
-  logActivity(owner.id, owner.name, 'owner', 'Ubah Pengaturan', `${owner.name} memperbarui identitas & konfigurasi sistem.`);
+  logActivity(actor.id, actor.name, actor.role, 'Ubah Pengaturan', `${actor.name} memperbarui identitas & konfigurasi sistem.`);
   res.json({ settings: getBusinessSettings() });
 });
 
-app.get('/api/backup/export', requireAuth, requireRole('owner'), (req: AuthenticatedRequest, res) => {
-  const owner = req.authUser!;
-  logActivity(owner.id, owner.name, 'owner', 'Backup Database', `${owner.name} mengunduh backup JSON seluruh data Wekker's.`);
+app.get('/api/backup/export', requireAuth, requireRole('owner', 'admin'), (req: AuthenticatedRequest, res) => {
+  const actor = req.authUser!;
+  logActivity(actor.id, actor.name, actor.role, 'Backup Database', `${actor.name} mengunduh backup JSON seluruh data Wekker's.`);
   const payload = {
     exportedAt: new Date().toISOString(),
     settings: getBusinessSettings(),
@@ -2016,7 +2023,7 @@ app.get('/api/backup/export', requireAuth, requireRole('owner'), (req: Authentic
   res.send(JSON.stringify(payload, null, 2));
 });
 
-app.post('/api/admin/seed-demo', requireAuth, requireRole('owner'), (_req, res) => {
+app.post('/api/admin/seed-demo', requireAuth, requireRole('owner', 'admin'), (_req, res) => {
   try {
     const result = seedDemoDataset({ includeAccounts: false });
     if (result.skipped) {
@@ -2028,7 +2035,7 @@ app.post('/api/admin/seed-demo', requireAuth, requireRole('owner'), (_req, res) 
   }
 });
 
-// ---------- GOOGLE APPS SCRIPT DATABASE INTEGRATION (OWNER ONLY) ----------
+// ---------- GOOGLE APPS SCRIPT DATABASE INTEGRATION (OWNER & ADMIN) ----------
 
 function readSettingValue(key: string): string {
   const row = db.prepare('SELECT setting_value FROM settings WHERE setting_key = ?').get(key) as
@@ -2216,12 +2223,12 @@ function triggerAutoSyncIfEnabled(triggeredBy?: string) {
     });
 }
 
-app.get('/api/integrations/apps-script', requireAuth, requireRole('owner'), (_req, res) => {
+app.get('/api/integrations/apps-script', requireAuth, requireRole('owner', 'admin'), (_req, res) => {
   res.json({ config: toPublicAppsScriptConfig() });
 });
 
-app.put('/api/integrations/apps-script', requireAuth, requireRole('owner'), (req: AuthenticatedRequest, res) => {
-  const owner = req.authUser!;
+app.put('/api/integrations/apps-script', requireAuth, requireRole('owner', 'admin'), (req: AuthenticatedRequest, res) => {
+  const actor = req.authUser!;
   const rawUrl = String(req.body?.webAppUrl ?? '').trim();
   const rawSecret = typeof req.body?.secretToken === 'string' ? req.body.secretToken.trim() : '';
   const clearSecret = Boolean(req.body?.clearSecret);
@@ -2249,17 +2256,17 @@ app.put('/api/integrations/apps-script', requireAuth, requireRole('owner'), (req
 
   upsertSettingValue('appsScriptAutoSync', autoSync ? 'true' : 'false', now);
   logActivity(
-    owner.id,
-    owner.name,
-    'owner',
+    actor.id,
+    actor.name,
+    actor.role,
     'Konfigurasi Apps Script',
-    `${owner.name} memperbarui konfigurasi integrasi Google Apps Script.`,
+    `${actor.name} memperbarui konfigurasi integrasi Google Apps Script.`,
   );
 
   res.json({ config: toPublicAppsScriptConfig() });
 });
 
-app.post('/api/integrations/apps-script/test', requireAuth, requireRole('owner'), async (_req, res) => {
+app.post('/api/integrations/apps-script/test', requireAuth, requireRole('owner', 'admin'), async (_req, res) => {
   const cfg = getAppsScriptInternalConfig();
   if (!cfg.webAppUrl) {
     return res.status(400).json({ error: 'Masukkan dan simpan URL Web App Apps Script terlebih dahulu.' });
@@ -2281,16 +2288,16 @@ app.post('/api/integrations/apps-script/test', requireAuth, requireRole('owner')
   }
 });
 
-app.post('/api/integrations/apps-script/sync', requireAuth, requireRole('owner'), async (req: AuthenticatedRequest, res) => {
-  const owner = req.authUser!;
+app.post('/api/integrations/apps-script/sync', requireAuth, requireRole('owner', 'admin'), async (req: AuthenticatedRequest, res) => {
+  const actor = req.authUser!;
   try {
     const result = await pushSnapshotToAppsScript();
     logActivity(
-      owner.id,
-      owner.name,
-      'owner',
+      actor.id,
+      actor.name,
+      actor.role,
       'Sinkronisasi Apps Script',
-      `${owner.name} menyinkronkan seluruh database ke Google Sheets (${Object.keys(result.counts).length} sheet).`,
+      `${actor.name} menyinkronkan seluruh database ke Google Sheets (${Object.keys(result.counts).length} sheet).`,
     );
     res.json({ ...result, config: toPublicAppsScriptConfig() });
   } catch (err: any) {
@@ -2300,7 +2307,7 @@ app.post('/api/integrations/apps-script/sync', requireAuth, requireRole('owner')
   }
 });
 
-app.post('/api/integrations/apps-script/pull', requireAuth, requireRole('owner'), async (_req, res) => {
+app.post('/api/integrations/apps-script/pull', requireAuth, requireRole('owner', 'admin'), async (_req, res) => {
   const cfg = getAppsScriptInternalConfig();
   if (!cfg.webAppUrl || !cfg.secretToken) {
     return res.status(400).json({ error: 'Simpan URL Web App dan Secret Token sebelum memeriksa isi Google Sheets.' });
@@ -2333,6 +2340,7 @@ async function startServer() {
   const disableHmr = process.env.DISABLE_HMR === 'true';
 
   if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
         middlewareMode: true,

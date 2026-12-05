@@ -1,8 +1,11 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal, flushSync } from 'react-dom';
+import { jsPDF } from 'jspdf';
 import QRCode from 'qrcode';
 import {
   Download,
-  Maximize2,
+  Eye,
+  FileText,
   Printer,
   QrCode,
   RefreshCw,
@@ -11,7 +14,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { formatDateID, formatRupiah } from '../shared/loyalty.ts';
+import { buildMemberCardPdfFilename, formatDateID, formatRupiah } from '../shared/loyalty.ts';
 import type { MemberRecord } from '../types.ts';
 
 interface DigitalMemberCardProps {
@@ -45,10 +48,36 @@ const TIER_META: Record<
   },
 };
 
+function drawRoundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+function loadCanvasImage(src: string) {
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
 export const DigitalMemberCard: React.FC<DigitalMemberCardProps> = ({ member, compact = false }) => {
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [flipped, setFlipped] = useState(false);
-  const [modalMode, setModalMode] = useState<'none' | 'card' | 'qr'>('none');
+  const [modalMode, setModalMode] = useState<'none' | 'preview' | 'qr'>('none');
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [printingActive, setPrintingActive] = useState(false);
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
 
   const qrPayload = `WEKKER:${member.memberCode}:${member.qrToken}`;
@@ -73,26 +102,17 @@ export const DigitalMemberCard: React.FC<DigitalMemberCardProps> = ({ member, co
     };
   }, [qrPayload]);
 
-  const handleDownloadPng = async () => {
+  const showStatusNotice = (msg: string) => {
+    setShareFeedback(msg);
+    window.setTimeout(() => setShareFeedback(null), 3200);
+  };
+
+  const renderFrontCardCanvas = async (): Promise<HTMLCanvasElement> => {
     const canvas = document.createElement('canvas');
     canvas.width = 1200;
     canvas.height = 720;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const roundRectPath = (x: number, y: number, w: number, h: number, r: number) => {
-      ctx.beginPath();
-      ctx.moveTo(x + r, y);
-      ctx.lineTo(x + w - r, y);
-      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-      ctx.lineTo(x + w, y + h - r);
-      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-      ctx.lineTo(x + r, y + h);
-      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-      ctx.lineTo(x, y + r);
-      ctx.quadraticCurveTo(x, y, x + r, y);
-      ctx.closePath();
-    };
+    if (!ctx) return canvas;
 
     // Outer metallic saffron-gold card foil
     const foilGrad = ctx.createLinearGradient(0, 0, 1200, 720);
@@ -128,23 +148,14 @@ export const DigitalMemberCard: React.FC<DigitalMemberCardProps> = ({ member, co
     ctx.fillStyle = '#FFE47A';
     ctx.fillRect(0, 160, 1200, 3);
 
-    // Logo with dual gold & cream ring
-    const loadImg = (src: string) =>
-      new Promise<HTMLImageElement>((resolve, reject) => {
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        img.onload = () => resolve(img);
-        img.onerror = reject;
-        img.src = src;
-      });
-
+    // Logo with gold ring
     ctx.fillStyle = '#FFC928';
     ctx.beginPath();
     ctx.arc(104, 76, 52, 0, Math.PI * 2);
     ctx.fill();
 
     try {
-      const logo = await loadImg('/assets/aistudio/WhatsApp_Image_2026-11-28_at_13.20.27_fd28f513.jpeg');
+      const logo = await loadCanvasImage('/assets/aistudio/WhatsApp_Image_2026-11-28_at_13.20.27_fd28f513.jpeg');
       ctx.save();
       ctx.beginPath();
       ctx.arc(104, 76, 47, 0, Math.PI * 2);
@@ -173,7 +184,7 @@ export const DigitalMemberCard: React.FC<DigitalMemberCardProps> = ({ member, co
     ctx.textAlign = 'left';
 
     // Executive Smart Chip graphic
-    roundRectPath(64, 206, 78, 56, 10);
+    drawRoundRectPath(ctx, 64, 206, 78, 56, 10);
     const chipGrad = ctx.createLinearGradient(64, 206, 142, 262);
     chipGrad.addColorStop(0, '#542719');
     chipGrad.addColorStop(0.5, '#7A3E2B');
@@ -184,7 +195,6 @@ export const DigitalMemberCard: React.FC<DigitalMemberCardProps> = ({ member, co
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Chip circuit lines
     ctx.strokeStyle = 'rgba(255, 228, 122, 0.65)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -227,7 +237,7 @@ export const DigitalMemberCard: React.FC<DigitalMemberCardProps> = ({ member, co
     ctx.fillText(tier.label, 530, 512);
 
     // QR Code Pedestal Card
-    roundRectPath(834, 206, 306, 360, 22);
+    drawRoundRectPath(ctx, 834, 206, 306, 360, 22);
     ctx.fillStyle = '#FFFFFF';
     ctx.fill();
     ctx.strokeStyle = 'rgba(36, 16, 10, 0.25)';
@@ -236,7 +246,7 @@ export const DigitalMemberCard: React.FC<DigitalMemberCardProps> = ({ member, co
 
     if (qrDataUrl) {
       try {
-        const qrImg = await loadImg(qrDataUrl);
+        const qrImg = await loadCanvasImage(qrDataUrl);
         ctx.drawImage(qrImg, 857, 226, 260, 260);
       } catch {}
     }
@@ -261,6 +271,90 @@ export const DigitalMemberCard: React.FC<DigitalMemberCardProps> = ({ member, co
     ctx.fillText(`PEMALANG · ${member.qrToken}`, 1140, 691);
     ctx.textAlign = 'left';
 
+    return canvas;
+  };
+
+  const renderBackCardCanvas = (): HTMLCanvasElement => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1200;
+    canvas.height = 720;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return canvas;
+
+    // Deep roasted espresso gradient
+    const bgGrad = ctx.createLinearGradient(0, 0, 1200, 720);
+    bgGrad.addColorStop(0, '#24100A');
+    bgGrad.addColorStop(0.55, '#1B0B07');
+    bgGrad.addColorStop(1, '#32170F');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, 1200, 720);
+
+    // Subtle border
+    ctx.strokeStyle = 'rgba(255, 201, 40, 0.35)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, 1196, 716);
+
+    // Crimson magnetic ribbon
+    ctx.fillStyle = '#8E1B1B';
+    ctx.fillRect(0, 56, 1200, 80);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 26px monospace';
+    ctx.fillText(member.memberCode, 64, 105);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#FFE47A';
+    ctx.fillText(member.qrToken, 1136, 105);
+    ctx.textAlign = 'left';
+
+    // Section heading
+    ctx.fillStyle = '#FFC928';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillText('HAK & KETENTUAN KEANGGOTAAN', 64, 210);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 36px sans-serif';
+    ctx.fillText(tier.subtitle, 64, 258);
+
+    // Divider line
+    ctx.strokeStyle = 'rgba(255, 201, 40, 0.25)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(64, 290);
+    ctx.lineTo(1136, 290);
+    ctx.stroke();
+
+    // Terms bullets
+    ctx.fillStyle = '#F5E6D3';
+    ctx.font = '500 24px sans-serif';
+    const bullets = [
+      '• Tunjukkan QR Code di kasir sebelum pembayaran untuk mendapatkan poin otomatis.',
+      '• Poin dapat ditukarkan dengan menu gratis, voucher belanja, dan hadiah spesial.',
+      `• Terikat pada akun resmi atas nama ${member.fullName.slice(0, 28)} (${member.phone}).`,
+      '• Berlaku di outlet Special Ayam Kremes Rempah Wekker’s Pemalang.',
+    ];
+    bullets.forEach((line, idx) => {
+      ctx.fillText(line, 64, 355 + idx * 54);
+    });
+
+    // Bottom divider & heritage stamp
+    ctx.strokeStyle = 'rgba(255, 201, 40, 0.25)';
+    ctx.beginPath();
+    ctx.moveTo(64, 608);
+    ctx.lineTo(1136, 608);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(245, 230, 211, 0.78)';
+    ctx.font = '500 21px sans-serif';
+    ctx.fillText('Special Ayam Kremes Rempah Wekker’s · Sejak 2017', 64, 662);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#FFC928';
+    ctx.font = 'bold 22px monospace';
+    ctx.fillText(`STATUS: ${member.memberStatus === 'active' ? 'AKTIF' : 'NONAKTIF'}`, 1136, 662);
+    ctx.textAlign = 'left';
+
+    return canvas;
+  };
+
+  const handleDownloadPng = async () => {
+    const canvas = await renderFrontCardCanvas();
     const pngUrl = canvas.toDataURL('image/png');
     const link = document.createElement('a');
     link.href = pngUrl;
@@ -268,10 +362,116 @@ export const DigitalMemberCard: React.FC<DigitalMemberCardProps> = ({ member, co
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    showStatusNotice(`Gambar PNG Kartu-Member-${member.memberCode}.png berhasil diunduh.`);
   };
 
-  const handlePrintPdf = () => {
+  const handleDownloadPdf = async () => {
+    if (exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      const [frontCanvas, backCanvas] = await Promise.all([
+        renderFrontCardCanvas(),
+        Promise.resolve(renderBackCardCanvas()),
+      ]);
+      const frontImg = frontCanvas.toDataURL('image/jpeg', 0.93);
+      const backImg = backCanvas.toDataURL('image/jpeg', 0.93);
+
+      const doc = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4',
+      });
+
+      const pageWidth = doc.internal.pageSize.getWidth(); // 210mm
+
+      // Brand header band
+      doc.setFillColor(36, 16, 10);
+      doc.rect(0, 0, pageWidth, 26, 'F');
+      doc.setFillColor(198, 40, 40);
+      doc.rect(0, 26, pageWidth, 2.2, 'F');
+
+      doc.setTextColor(255, 201, 40);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(14);
+      doc.text("WEKKER'S LUNCH BOX — KARTU MEMBER DIGITAL", 15, 12);
+
+      doc.setTextColor(245, 230, 211);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9.5);
+      doc.text("Special Ayam Kremes Rempah Wekker's · Pemalang Sejak 2017", 15, 19);
+
+      // Member identity block
+      doc.setTextColor(51, 35, 29);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.text(`Nama Member : ${member.fullName}`, 15, 38);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(10);
+      doc.text(
+        `ID Member : ${member.memberCode}   |   Kategori : ${tier.label}   |   Saldo Poin : ${member.pointsBalance} Poin`,
+        15,
+        44.5,
+      );
+
+      const cardWidthMm = 148;
+      const cardHeightMm = Math.round((cardWidthMm * 720) / 1200 * 10) / 10; // ~88.8mm
+      const cardX = (pageWidth - cardWidthMm) / 2;
+
+      // Front face
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.5);
+      doc.setTextColor(84, 39, 25);
+      doc.text('SISI DEPAN (KARTU & QR VERIFIKASI)', cardX, 55);
+      doc.setDrawColor(142, 27, 27);
+      doc.setLineDashPattern([2, 1.5], 0);
+      doc.rect(cardX - 1.5, 57.5, cardWidthMm + 3, cardHeightMm + 3);
+      doc.addImage(frontImg, 'JPEG', cardX, 59, cardWidthMm, cardHeightMm, undefined, 'FAST');
+
+      // Back face
+      const backLabelY = 59 + cardHeightMm + 12;
+      doc.setLineDashPattern([], 0);
+      doc.setTextColor(84, 39, 25);
+      doc.text('SISI BELAKANG (KETENTUAN KEANGGOTAAN)', cardX, backLabelY);
+      doc.setDrawColor(84, 39, 25);
+      doc.setLineDashPattern([2, 1.5], 0);
+      doc.rect(cardX - 1.5, backLabelY + 2.5, cardWidthMm + 3, cardHeightMm + 3);
+      doc.addImage(backImg, 'JPEG', cardX, backLabelY + 4, cardWidthMm, cardHeightMm, undefined, 'FAST');
+
+      // Footer
+      doc.setLineDashPattern([], 0);
+      doc.setTextColor(100, 75, 65);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.text(
+        `Token Verifikasi: ${member.qrToken} · Dicetak pada ${formatDateID(new Date())} · Ayamnya Lembut Rempahnya Melimpah!`,
+        pageWidth / 2,
+        282,
+        { align: 'center' },
+      );
+
+      const fileName = buildMemberCardPdfFilename(member.memberCode);
+      doc.save(fileName);
+      showStatusNotice(`File PDF ${fileName} berhasil diunduh.`);
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
+  const handleDirectPrint = () => {
+    flushSync(() => {
+      setPrintingActive(true);
+    });
+    document.body.classList.add('printing-member-card');
+
+    const cleanup = () => {
+      document.body.classList.remove('printing-member-card');
+      setPrintingActive(false);
+      window.removeEventListener('afterprint', cleanup);
+    };
+
+    window.addEventListener('afterprint', cleanup);
     window.print();
+    window.setTimeout(cleanup, 1500);
   };
 
   const handleShare = async () => {
@@ -282,13 +482,12 @@ export const DigitalMemberCard: React.FC<DigitalMemberCardProps> = ({ member, co
           title: `Kartu Member Wekker's - ${member.fullName}`,
           text: shareText,
         });
-        setShareFeedback('Kartu member berhasil dibagikan.');
+        showStatusNotice('Kartu member berhasil dibagikan.');
       } else if (navigator.clipboard) {
         await navigator.clipboard.writeText(shareText);
-        setShareFeedback('Info ID Member disalin ke clipboard.');
+        showStatusNotice('Info ID Member disalin ke clipboard.');
       }
     } catch {}
-    window.setTimeout(() => setShareFeedback(null), 3000);
   };
 
   const renderFrontCard = (isLarge = false) => (
@@ -374,7 +573,7 @@ export const DigitalMemberCard: React.FC<DigitalMemberCardProps> = ({ member, co
                 <p className="text-[10px] font-bold tracking-[0.16em] text-[#542719]/80 uppercase">
                   ID Keanggotaan Resmi
                 </p>
-                <p className="font-mono-num text-sm font-extrabold tracking-wider text-[#8E1B1B] sm:text-base truncate">
+                <p className="font-mono-num text-sm font-extrabold tracking-wider text-[#8E1B1B] sm:text-base whitespace-nowrap">
                   {member.memberCode}
                 </p>
               </div>
@@ -483,6 +682,48 @@ export const DigitalMemberCard: React.FC<DigitalMemberCardProps> = ({ member, co
     </div>
   );
 
+  const renderPrintableSheetBody = () => (
+    <div className="mx-auto max-w-xl space-y-5 text-[#24100A]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#C62828] pb-3">
+        <div>
+          <p className="font-display text-sm font-extrabold text-[#542719] sm:text-base">
+            WEKKER’S LUNCH BOX — LEMBAR KARTU MEMBER RESMI
+          </p>
+          <p className="text-xs text-[#542719]/80">
+            Special Ayam Kremes Rempah Wekker’s · Pemalang Sejak 2017
+          </p>
+        </div>
+        <div className="text-right font-mono-num text-xs">
+          <p className="font-bold text-[#8E1B1B]">{member.memberCode}</p>
+          <p className="text-[#542719]">{member.fullName}</p>
+        </div>
+      </div>
+
+      <div className="space-y-5">
+        <div className="space-y-2">
+          <p className="text-[11px] font-bold tracking-wider text-[#542719] uppercase">
+            Sisi Depan (Identitas & QR Kasir)
+          </p>
+          <div className="rounded-2xl border-2 border-dashed border-[#C62828]/45 p-2.5 bg-[#FFF8E8]">
+            {renderFrontCard(false)}
+          </div>
+        </div>
+        <div className="space-y-2">
+          <p className="text-[11px] font-bold tracking-wider text-[#542719] uppercase">
+            Sisi Belakang (Ketentuan & Token)
+          </p>
+          <div className="rounded-2xl border-2 border-dashed border-[#542719]/40 p-2.5 bg-[#FFF8E8]">
+            {renderBackCard(false)}
+          </div>
+        </div>
+      </div>
+
+      <p className="border-t border-[#542719]/15 pt-3 text-center text-[11px] text-[#542719]/75">
+        Gunting mengikuti garis putus-putus untuk mencetak kartu fisik dua sisi · Token: {member.qrToken}
+      </p>
+    </div>
+  );
+
   return (
     <div className="space-y-4">
       {/* Interactive Front / Back Card Surface */}
@@ -500,11 +741,11 @@ export const DigitalMemberCard: React.FC<DigitalMemberCardProps> = ({ member, co
         </button>
         <button
           type="button"
-          onClick={() => setModalMode('card')}
+          onClick={() => setModalMode('preview')}
           className="inline-flex items-center gap-1.5 rounded-lg border border-[#542719]/20 bg-white px-3 py-2 text-xs font-semibold text-[#33231D] hover:bg-[#FFF8E8] dark:border-[#FFC928]/20 dark:bg-[#241611] dark:text-[#F8EFE4] dark:hover:bg-[#311E17] transition-colors whitespace-nowrap shrink-0"
         >
-          <Maximize2 className="w-3.5 h-3.5" />
-          Perbesar Kartu
+          <Eye className="w-3.5 h-3.5" />
+          Pratinjau Kartu
         </button>
         <button
           type="button"
@@ -516,19 +757,28 @@ export const DigitalMemberCard: React.FC<DigitalMemberCardProps> = ({ member, co
         </button>
         <button
           type="button"
+          onClick={handleDownloadPdf}
+          disabled={exportingPdf}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[#C62828] px-3 py-2 text-xs font-semibold text-white hover:bg-[#8E1B1B] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+        >
+          <FileText className="w-3.5 h-3.5" />
+          {exportingPdf ? 'Menyiapkan PDF...' : 'Unduh PDF'}
+        </button>
+        <button
+          type="button"
           onClick={handleDownloadPng}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#C62828] px-3 py-2 text-xs font-semibold text-white hover:bg-[#8E1B1B] transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#542719]/20 bg-white px-3 py-2 text-xs font-semibold text-[#33231D] hover:bg-[#FFF8E8] dark:border-[#FFC928]/20 dark:bg-[#241611] dark:text-[#F8EFE4] dark:hover:bg-[#311E17] transition-colors whitespace-nowrap shrink-0"
         >
           <Download className="w-3.5 h-3.5" />
           Unduh PNG
         </button>
         <button
           type="button"
-          onClick={handlePrintPdf}
+          onClick={handleDirectPrint}
           className="inline-flex items-center gap-1.5 rounded-lg border border-[#542719]/20 bg-white px-3 py-2 text-xs font-semibold text-[#33231D] hover:bg-[#FFF8E8] dark:border-[#FFC928]/20 dark:bg-[#241611] dark:text-[#F8EFE4] dark:hover:bg-[#311E17] transition-colors whitespace-nowrap shrink-0"
         >
           <Printer className="w-3.5 h-3.5" />
-          Cetak / PDF
+          Cetak Langsung
         </button>
         <button
           type="button"
@@ -546,35 +796,69 @@ export const DigitalMemberCard: React.FC<DigitalMemberCardProps> = ({ member, co
         </p>
       )}
 
-      {/* Enlarged Card Modal */}
-      {modalMode === 'card' && (
+      {/* Print & PDF Two-Sided Preview Modal */}
+      {modalMode === 'preview' && (
         <div
-          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-6 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
-          aria-label="Kartu Member Digital Diperbesar"
+          aria-label="Pratinjau Kartu Member Siap Cetak & PDF"
+          data-testid="card-preview-modal"
         >
-          <div className="w-full max-w-2xl space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setFlipped((f) => !f)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#24100A] px-3.5 py-2 text-xs font-semibold text-[#FFE47A] border border-[#FFC928]/40"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                {flipped ? 'Sisi Depan' : 'Balik Kartu'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setModalMode('none')}
-                aria-label="Tutup tampilan kartu"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3.5 py-2 text-xs font-semibold text-[#33231D] shadow-md hover:bg-[#FFF8E8] dark:bg-[#241611] dark:text-[#F8EFE4]"
-              >
-                <X className="w-4 h-4" />
-                Tutup
-              </button>
+          <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[#FFC928]/30 bg-white shadow-2xl dark:bg-[#1B100C]">
+            {/* Modal Header */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#542719]/12 bg-[#FFF8E8] px-4 py-3 sm:px-6 dark:border-[#FFC928]/15 dark:bg-[#241611]">
+              <div>
+                <h3 className="font-display text-sm font-extrabold text-[#33231D] sm:text-base dark:text-[#FFE47A]">
+                  Pratinjau Kartu Member (Sisi Depan & Belakang)
+                </h3>
+                <p className="text-xs text-[#542719]/75 dark:text-[#F5E6D3]/75">
+                  Periksa tata letak kartu sebelum mengunduh PDF atau mencetak langsung.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleDownloadPdf}
+                  disabled={exportingPdf}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#C62828] px-3 py-2 text-xs font-semibold text-white hover:bg-[#8E1B1B] disabled:opacity-60 whitespace-nowrap"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  {exportingPdf ? 'Menyiapkan PDF...' : 'Unduh PDF'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDirectPrint}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#542719] px-3 py-2 text-xs font-semibold text-[#FFF8E8] hover:bg-[#3c1b11] dark:bg-[#FFC928] dark:text-[#24100A] whitespace-nowrap"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  Cetak Langsung
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadPng}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#542719]/20 bg-white px-3 py-2 text-xs font-semibold text-[#33231D] hover:bg-[#FFF8E8] dark:border-[#FFC928]/25 dark:bg-[#1B100C] dark:text-[#F8EFE4] whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Unduh PNG
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalMode('none')}
+                  aria-label="Tutup pratinjau kartu"
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#542719]/20 bg-white p-2 text-[#33231D] hover:bg-[#FFF8E8] dark:border-[#FFC928]/25 dark:bg-[#1B100C] dark:text-[#F8EFE4]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
-            {flipped ? renderBackCard(true) : renderFrontCard(true)}
+
+            {/* Print Sheet Preview Canvas */}
+            <div className="overflow-y-auto bg-[#F4EAD2] p-4 sm:p-6 dark:bg-[#120A07]">
+              <div className="mx-auto max-w-4xl rounded-xl border border-[#542719]/20 bg-white p-4 shadow-lg sm:p-7">
+                {renderPrintableSheetBody()}
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -622,6 +906,16 @@ export const DigitalMemberCard: React.FC<DigitalMemberCardProps> = ({ member, co
           </div>
         </div>
       )}
+
+      {/* Isolated Print-Only Portal (Prints Only This Member Card Sheet) */}
+      {printingActive &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="member-card-print-portal" data-testid="member-card-print-sheet">
+            {renderPrintableSheetBody()}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 };

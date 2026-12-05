@@ -64,6 +64,10 @@
   transform: rotateY(180deg);
 }
 
+.member-card-print-portal {
+  display: none;
+}
+
 @media print {
   .no-print {
     display: none !important;
@@ -71,8 +75,20 @@
   body, html, html.dark {
     background: #ffffff !important;
     color: #000000 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
   .print-only {
     display: block !important;
   }
+  body.printing-member-card #root {
+    display: none !important;
+  }
+  body.printing-member-card .member-card-print-portal {
+    display: block !important;
+    padding: 12mm;
+    background: #ffffff !important;
+    color: #24100A !important;
+  }
 }
+
