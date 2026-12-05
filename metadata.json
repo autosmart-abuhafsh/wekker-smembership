@@ -1,0 +1,6 @@
+{
+  "name": "Wekker's Membership System",
+  "description": "Platform Keanggotaan Pelanggan Digital, Program Loyalitas, dan Manajemen Transaksi Special Ayam Kremes Rempah Wekker's — Sejak 2017, Pemalang.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

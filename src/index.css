@@ -1,0 +1,78 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --wekker-yellow: #FFC928;
+    --wekker-yellow-bright: #FFD83D;
+    --wekker-red: #C62828;
+    --wekker-red-deep: #8E1B1B;
+    --wekker-brown: #542719;
+    --wekker-cream: #FFF8E8;
+    --wekker-text: #33231D;
+    --wekker-success: #218838;
+  }
+
+  html {
+    font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
+    color: var(--wekker-text);
+    background-color: var(--wekker-cream);
+    scroll-behavior: smooth;
+    color-scheme: light;
+    overflow-x: hidden;
+  }
+
+  html.dark {
+    color: #F8EFE4;
+    background-color: #140C09;
+    color-scheme: dark;
+  }
+
+  body {
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  }
+
+  .font-mono-num {
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 3D flip utility for Bespoke Digital Member Card */
+.perspective-1200 {
+  perspective: 1200px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.rotate-y-180 {
+  transform: rotateY(180deg);
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body, html, html.dark {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+}

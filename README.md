@@ -1,11 +1,62 @@
-<div align="center">
+# Wekker's Membership System
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Digital Customer Membership, Loyalty Program, Transaction & Engagement Platform untuk **Special Ayam Kremes Rempah Wekker's (Wekker's Lunch Box · Sejak 2017, Pemalang)**.
 
-  <h1>Built with AI Studio</h2>
+## Fitur Utama
+- **Portal Landing & Registrasi Member**: Katalog menu, promo aktif, hadiah poin, dan pendaftaran member mandiri.
+- **Kartu Member Digital Eksklusif**: Kartu dua sisi (Flip Card depan & belakang) dengan QR verifikasi kasir, badge tier loyalitas, dan ekspor PNG 1200×720.
+- **Dark & Light Mode**: Pengaturan tema gelap/terang otomatis & manual yang tersimpan di browser.
+- **Portal Kasir, Admin, & Owner**: Verifikasi QR member, pencatatan transaksi & kalkulasi poin otomatis, manajemen reward, laporan CSV/PDF, serta audit log.
+- **Integrasi Database Google Apps Script**: Tersedia script siap pakai terpisah (`code.gs` & `setup.gs`) di menu **Owner → Pengaturan** untuk sinkronisasi ke Google Sheets.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+---
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## Panduan Push ke GitHub & Deploy ke Vercel (`vercel.app`)
 
-</div>
+### 1. Push ke Repository GitHub
+```bash
+git init
+git add .
+git commit -m "feat: Wekker's Membership System ready for Vercel & Apps Script"
+git branch -M main
+git remote add origin https://github.com/<username>/<repo-wekkers>.git
+git push -u origin main
+```
+
+### 2. Deploy ke Vercel
+1. Login ke [vercel.com](https://vercel.com) lalu pilih **Add New... → Project** dan import repository GitHub Anda.
+2. Pada pengaturan project di Vercel:
+   - **Framework Preset**: Vite (atau biarkan otomatis membaca `vercel.json`).
+   - **Node.js Version**: Pilih **22.x** (wajib untuk dukungan bawaan `node:sqlite`).
+   - **Build Command**: `npm run build`
+   - **Output Directory**: `dist`
+3. Tambahkan **Environment Variables** berikut di Vercel Settings:
+   - `SESSION_SECRET`: string acak minimal 32 karakter agar sesi login tetap valid di lingkungan serverless.
+   - `OWNER_BOOTSTRAP_PASSCODE`: passcode rahasia aktivasi Owner pertama kali (opsional).
+   - `APPS_SCRIPT_URL` & `APPS_SCRIPT_SECRET`: opsional (bisa juga diisi langsung dari menu **Pengaturan** setelah login sebagai Owner).
+4. Klik **Deploy**. Aplikasi dapat diakses melalui domain `https://<project-anda>.vercel.app`.
+
+> **Catatan Persistensi di Vercel**: Filesystem `/tmp` di Vercel Serverless bersifat sementara (*ephemeral*). Hubungkan **Google Apps Script (`code.gs` & `setup.gs`)** di menu **Owner → Pengaturan** agar data member, transaksi, poin, dan reward tersimpan permanen di Google Sheets.
+
+---
+
+## Panduan Setup Database Google Apps Script (`code.gs` & `setup.gs`)
+1. Buat **Google Spreadsheet** baru di Google Drive Anda.
+2. Buka **Extensions → Apps Script**.
+3. Isi file `code.gs` dengan kode dari tab **`code.gs`** pada halaman **Pengaturan** di aplikasi Wekker's.
+4. Buat file script baru bernama **`setup.gs`** lalu salin kode dari tab **`setup.gs`**.
+5. Pilih fungsi `setupWekkersDatabase` pada toolbar editor Apps Script lalu klik **Run** dan izinkan akses Spreadsheet.
+6. Salin `WEKKERS_API_SECRET` yang muncul dari dialog/Execution Log.
+7. Klik **Deploy → New deployment → Web app**:
+   - **Execute as**: `Me`
+   - **Who has access**: `Anyone`
+8. Salin **Web App URL** (`https://script.google.com/macros/s/.../exec`) dan **Secret Token** ke menu **Owner → Pengaturan → Integrasi Server Database Google Apps Script**, lalu klik **Simpan Konfigurasi**, **Test Koneksi**, dan **Sinkronkan Semua Data**.
+
+---
+
+## Menjalankan Secara Lokal
+```bash
+npm install
+npm run dev
+```
+Aplikasi berjalan pada `http://localhost:3000`.

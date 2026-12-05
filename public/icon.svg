@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <circle cx="64" cy="64" r="62" fill="#FFC928" stroke="#542719" stroke-width="4" />
+  <circle cx="64" cy="64" r="52" fill="none" stroke="#542719" stroke-width="2" />
+  <text x="64" y="66" text-anchor="middle" font-family="Georgia, serif" font-weight="bold" font-style="italic" font-size="38" fill="#542719">W</text>
+  <text x="64" y="90" text-anchor="middle" font-family="sans-serif" font-weight="bold" font-size="11" fill="#C62828">SEJAK 2017</text>
+</svg>
