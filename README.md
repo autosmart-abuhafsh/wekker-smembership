@@ -11,19 +11,30 @@ Digital Customer Membership, Loyalty Program, Transaction & Engagement Platform 
 
 ---
 
-## Panduan Push ke GitHub & Deploy ke Vercel (`vercel.app`)
+## Panduan Push ke GitHub, GitHub Pages & Deploy ke Vercel (`vercel.app`)
 
-### 1. Push ke Repository GitHub
+### 1. Push ke Repository GitHub & GitHub Pages
+Repository ini sudah menyertakan konfigurasi relative asset (`base: './'`) dan workflow otomatis `.github/workflows/deploy-pages.yml` untuk GitHub Pages:
 ```bash
 git init
 git add .
-git commit -m "feat: Wekker's Membership System ready for Vercel & Apps Script"
+git commit -m "feat: Wekker's Membership System"
 git branch -M main
 git remote add origin https://github.com/<username>/<repo-wekkers>.git
 git push -u origin main
 ```
+Untuk mengaktifkan pratinjau halaman di **GitHub Pages**:
+1. Buka repository di GitHub → **Settings → Pages**.
+2. Pada bagian **Build and deployment → Source**, pilih **GitHub Actions** (bukan *Deploy from a branch*).
+3. Setiap push ke `main` akan menjalankan `npm run build` dan menerbitkan folder `dist/` secara otomatis tanpa blank screen.
+> Catatan: GitHub Pages hanya menyajikan antarmuka statis. Untuk login akun Member/Owner, database SQLite/Apps Script, dan transaksi penuh, deploy aplikasi ke **Vercel** atau server **Node.js**.
 
-### 2. Deploy ke Vercel
+### 2. Pemisahan Portal Login & Keamanan Pengaturan
+- **Portal Login Member**: khusus akun Member/Pelanggan untuk mengakses Kartu Member QR, saldo poin, riwayat transaksi, dan penukaran reward.
+- **Portal Login Owner**: khusus Pemilik Usaha (Owner), Admin Restoran, dan Kasir.
+- **Password Pengaturan**: akses ke menu **Owner / Admin → Pengaturan** dilindungi verifikasi password di server (dapat diubah di dalam menu Pengaturan atau diatur melalui variabel lingkungan `SETTINGS_ACCESS_PASSWORD`).
+
+### 3. Deploy Penuh ke Vercel
 1. Login ke [vercel.com](https://vercel.com) lalu pilih **Add New... → Project** dan import repository GitHub Anda.
 2. Pada pengaturan project di Vercel:
    - **Framework Preset**: Vite (atau biarkan otomatis membaca `vercel.json`).
@@ -33,6 +44,7 @@ git push -u origin main
 3. Tambahkan **Environment Variables** berikut di Vercel Settings:
    - `SESSION_SECRET`: string acak minimal 32 karakter agar sesi login tetap valid di lingkungan serverless.
    - `OWNER_BOOTSTRAP_PASSCODE`: passcode rahasia aktivasi Owner pertama kali (opsional).
+   - `SETTINGS_ACCESS_PASSWORD`: password opsional untuk membuka menu Pengaturan.
    - `APPS_SCRIPT_URL` & `APPS_SCRIPT_SECRET`: opsional (bisa juga diisi langsung dari menu **Pengaturan** setelah login sebagai Owner/Admin).
 4. Klik **Deploy**. Aplikasi dapat diakses melalui domain `https://<project-anda>.vercel.app`.
 
@@ -60,3 +72,4 @@ npm install
 npm run dev
 ```
 Aplikasi berjalan pada `http://localhost:3000`.
+

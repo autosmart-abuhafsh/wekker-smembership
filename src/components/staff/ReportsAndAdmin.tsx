@@ -7,15 +7,18 @@ import {
   Download,
   FileCode2,
   KeyRound,
+  Lock,
   Plus,
   Printer,
   RefreshCw,
   Save,
   ShieldCheck,
+  Unlock,
   UserCheck,
   Wifi,
   X,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import { apiFetch, downloadCsv, getAuthToken } from '../../utils/api.ts';
 import { formatDateID, formatDateTimeID, formatRupiah } from '../../shared/loyalty.ts';
 import { APPS_SCRIPT_CODE_GS, APPS_SCRIPT_SETUP_GS } from '../../shared/appsScriptTemplates.ts';
@@ -723,9 +726,20 @@ export const ActivityLogsView: React.FC = () => {
 };
 
 export const SettingsManager: React.FC = () => {
+  const [unlockToken, setUnlockToken] = useState<string | null>(null);
+  const [usesEnvOverride, setUsesEnvOverride] = useState(false);
+  const [gatePassword, setGatePassword] = useState('');
+  const [verifyingGate, setVerifyingGate] = useState(false);
+  const [gateError, setGateError] = useState<string | null>(null);
+
   const [settings, setSettings] = useState<BusinessSettings | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Change Settings Password form state
+  const [newGatePassword, setNewGatePassword] = useState('');
+  const [confirmGatePassword, setConfirmGatePassword] = useState('');
+  const [changingPin, setChangingPin] = useState(false);
 
   // Google Apps Script database integration state
   const [appsConfig, setAppsConfig] = useState<AppsScriptConfig | null>(null);
@@ -739,50 +753,145 @@ export const SettingsManager: React.FC = () => {
   const [activeCodeFile, setActiveCodeFile] = useState<'code.gs' | 'setup.gs'>('code.gs');
   const [copiedFile, setCopiedFile] = useState<null | 'code.gs' | 'setup.gs'>(null);
 
-  const loadSettingsAndAppsScript = useCallback(async () => {
+  const loadSettingsAndAppsScript = useCallback(async (token: string) => {
     try {
       const [settingsRes, appsRes] = await Promise.all([
         apiFetch<{ settings: BusinessSettings }>('/api/settings'),
-        apiFetch<{ config: AppsScriptConfig }>('/api/integrations/apps-script'),
+        apiFetch<{ config: AppsScriptConfig }>('/api/integrations/apps-script', {
+          headers: { 'X-Settings-Token': token },
+        }),
       ]);
       setSettings(settingsRes.settings);
       setAppsConfig(appsRes.config);
       setWebAppUrl(appsRes.config.webAppUrl || '');
       setAutoSync(Boolean(appsRes.config.autoSync));
     } catch (err: any) {
-      setError(err.message);
+      if (err?.status === 403) {
+        setUnlockToken(null);
+        setGateError(err.message);
+      } else {
+        setError(err.message);
+      }
     }
   }, []);
 
   useEffect(() => {
-    loadSettingsAndAppsScript();
-  }, [loadSettingsAndAppsScript]);
+    if (unlockToken) {
+      loadSettingsAndAppsScript(unlockToken);
+    }
+  }, [unlockToken, loadSettingsAndAppsScript]);
+
+  const handleVerifyGate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setGateError(null);
+    if (!gatePassword.trim()) {
+      setGateError('Masukkan password Pengaturan terlebih dahulu.');
+      return;
+    }
+    setVerifyingGate(true);
+    try {
+      const res = await apiFetch<{ unlocked: boolean; unlockToken: string; usesEnvOverride?: boolean }>(
+        '/api/settings/verify-password',
+        {
+          method: 'POST',
+          body: JSON.stringify({ password: gatePassword.trim() }),
+        },
+      );
+      setUnlockToken(res.unlockToken);
+      setUsesEnvOverride(Boolean(res.usesEnvOverride));
+      setGatePassword('');
+    } catch (err: any) {
+      setGateError(err.message || 'Password Pengaturan salah.');
+    } finally {
+      setVerifyingGate(false);
+    }
+  };
+
+  const handleLockSettings = () => {
+    setUnlockToken(null);
+    setSettings(null);
+    setAppsConfig(null);
+    setNotice(null);
+    setError(null);
+    setAppsNotice(null);
+    setAppsError(null);
+    setGateError(null);
+  };
+
+  const handleLockedResponse = (err: any, setTargetErr: (msg: string) => void) => {
+    if (err?.status === 403) {
+      setUnlockToken(null);
+      setGateError(err.message || 'Sesi kunci Pengaturan berakhir. Masukkan password kembali.');
+      return;
+    }
+    setTargetErr(err?.message || 'Terjadi kesalahan.');
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!settings) return;
+    if (!settings || !unlockToken) return;
     setError(null);
     setNotice(null);
     try {
       const res = await apiFetch<{ settings: BusinessSettings }>('/api/settings', {
         method: 'PUT',
+        headers: { 'X-Settings-Token': unlockToken },
         body: JSON.stringify(settings),
       });
       setSettings(res.settings);
       setNotice('Pengaturan identitas usaha & kategori member berhasil disimpan.');
     } catch (err: any) {
-      setError(err.message);
+      handleLockedResponse(err, (m) => setError(m));
+    }
+  };
+
+  const handleChangeGatePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!unlockToken) return;
+    setError(null);
+    setNotice(null);
+    if (newGatePassword.trim().length < 4) {
+      setError('Password Pengaturan baru minimal 4 karakter.');
+      return;
+    }
+    if (newGatePassword.trim() !== confirmGatePassword.trim()) {
+      setError('Konfirmasi password Pengaturan tidak cocok.');
+      return;
+    }
+    setChangingPin(true);
+    try {
+      await apiFetch('/api/settings/access-password', {
+        method: 'PUT',
+        headers: { 'X-Settings-Token': unlockToken },
+        body: JSON.stringify({ newPassword: newGatePassword.trim() }),
+      });
+      setNewGatePassword('');
+      setConfirmGatePassword('');
+      setNotice('Password akses menu Pengaturan berhasil diperbarui.');
+    } catch (err: any) {
+      handleLockedResponse(err, (m) => setError(m));
+    } finally {
+      setChangingPin(false);
     }
   };
 
   const handleDownloadBackup = async () => {
+    if (!unlockToken) return;
     setError(null);
     try {
-      const headers = new Headers({ 'X-Requested-With': 'WekkersApp' });
+      const headers = new Headers({
+        'X-Requested-With': 'WekkersApp',
+        'X-Settings-Token': unlockToken,
+      });
       const token = getAuthToken();
       if (token) headers.set('Authorization', `Bearer ${token}`);
       const res = await fetch('/api/backup/export', { headers, credentials: 'same-origin' });
       if (!res.ok) {
+        if (res.status === 403) {
+          setUnlockToken(null);
+          setGateError('Sesi kunci Pengaturan berakhir. Masukkan password kembali.');
+          return;
+        }
         throw new Error('Gagal mengunduh backup database.');
       }
       const blob = await res.blob();
@@ -801,27 +910,31 @@ export const SettingsManager: React.FC = () => {
   };
 
   const handleSeedDemo = async () => {
+    if (!unlockToken) return;
     setError(null);
     try {
       const res = await apiFetch<{ membersCreated?: number; transactionsCreated?: number }>('/api/admin/seed-demo', {
         method: 'POST',
+        headers: { 'X-Settings-Token': unlockToken },
       });
       setNotice(
         `Data demo berhasil dimuat (${res.membersCreated ?? 8} member dan ${res.transactionsCreated ?? 20} transaksi simulasi).`,
       );
     } catch (err: any) {
-      setError(err.message || 'Data demo sudah tersedia atau gagal dimuat.');
+      handleLockedResponse(err, (m) => setError(m || 'Data demo sudah tersedia atau gagal dimuat.'));
     }
   };
 
   const handleSaveAppsScript = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!unlockToken) return;
     setAppsError(null);
     setAppsNotice(null);
     setAppsBusy('save');
     try {
       const res = await apiFetch<{ config: AppsScriptConfig }>('/api/integrations/apps-script', {
         method: 'PUT',
+        headers: { 'X-Settings-Token': unlockToken },
         body: JSON.stringify({
           webAppUrl,
           secretToken: secretTokenInput.trim() || undefined,
@@ -834,61 +947,69 @@ export const SettingsManager: React.FC = () => {
       setSecretTokenInput('');
       setAppsNotice('Konfigurasi Google Apps Script berhasil disimpan dengan aman di server.');
     } catch (err: any) {
-      setAppsError(err.message);
+      handleLockedResponse(err, (m) => setAppsError(m));
     } finally {
       setAppsBusy(null);
     }
   };
 
   const handleTestAppsScript = async () => {
+    if (!unlockToken) return;
     setAppsError(null);
     setAppsNotice(null);
     setAppsBusy('test');
     try {
       const res = await apiFetch<AppsScriptTestResponse>('/api/integrations/apps-script/test', {
         method: 'POST',
+        headers: { 'X-Settings-Token': unlockToken },
       });
       setAppsNotice(
         `${res.message || 'Koneksi berhasil!'} Spreadsheet: "${res.spreadsheetName || '-'}" (${res.sheetsCount ?? 0} tab).`,
       );
     } catch (err: any) {
-      setAppsError(err.message);
+      handleLockedResponse(err, (m) => setAppsError(m));
     } finally {
       setAppsBusy(null);
     }
   };
 
   const handleSyncAppsScript = async () => {
+    if (!unlockToken) return;
     setAppsError(null);
     setAppsNotice(null);
     setAppsBusy('sync');
     try {
       const res = await apiFetch<AppsScriptSyncResponse & { config?: AppsScriptConfig }>(
         '/api/integrations/apps-script/sync',
-        { method: 'POST' },
+        {
+          method: 'POST',
+          headers: { 'X-Settings-Token': unlockToken },
+        },
       );
       if (res.config) setAppsConfig(res.config);
       const totalSynced = Object.values(res.counts || {}).reduce((acc, n) => acc + Number(n || 0), 0);
       setAppsNotice(`${res.message || 'Sinkronisasi berhasil.'} Total ${totalSynced} baris data dikirim ke Google Sheets.`);
     } catch (err: any) {
-      setAppsError(err.message);
+      handleLockedResponse(err, (m) => setAppsError(m));
     } finally {
       setAppsBusy(null);
     }
   };
 
   const handlePullAppsScript = async () => {
+    if (!unlockToken) return;
     setAppsError(null);
     setAppsNotice(null);
     setAppsBusy('pull');
     try {
       const res = await apiFetch<AppsScriptPullResponse>('/api/integrations/apps-script/pull', {
         method: 'POST',
+        headers: { 'X-Settings-Token': unlockToken },
       });
       setRemoteSummary({ spreadsheetName: res.spreadsheetName, summary: res.summary });
       setAppsNotice(res.message || 'Ringkasan data Google Sheets berhasil dimuat.');
     } catch (err: any) {
-      setAppsError(err.message);
+      handleLockedResponse(err, (m) => setAppsError(m));
     } finally {
       setAppsBusy(null);
     }
@@ -920,6 +1041,75 @@ export const SettingsManager: React.FC = () => {
 
   const displayedCode = activeCodeFile === 'code.gs' ? APPS_SCRIPT_CODE_GS : APPS_SCRIPT_SETUP_GS;
 
+  if (!unlockToken) {
+    return (
+      <motion.div
+        initial={{ opacity: 0, x: 24 }}
+        animate={{ opacity: 1, x: 0 }}
+        transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+        className="mx-auto max-w-lg py-6 sm:py-10"
+      >
+        <div
+          data-testid="settings-password-gate"
+          className="overflow-hidden rounded-2xl border border-[#542719]/15 bg-white shadow-lg dark:border-[#FFC928]/20 dark:bg-[#231610]"
+        >
+          <div className="bg-gradient-to-r from-[#24100A] via-[#3A1B11] to-[#542719] px-6 py-5 text-[#FFF8E8] border-b-2 border-[#FFC928]">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FFC928]/20 text-[#FFC928]">
+                <Lock className="w-5 h-5" />
+              </div>
+              <div>
+                <h1 className="font-display text-lg font-extrabold text-[#FFE47A]">
+                  Verifikasi Password Pengaturan
+                </h1>
+                <p className="text-xs text-[#F5E6D3]/80">
+                  Menu Pengaturan, Backup JSON &amp; Integrasi Apps Script dilindungi password keamanan.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <form onSubmit={handleVerifyGate} className="space-y-4 p-6">
+            {gateError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-[#C62828]/30 bg-[#C62828]/10 px-4 py-3 text-sm font-medium text-[#8E1B1B] dark:border-red-500/30 dark:bg-red-950/50 dark:text-red-300"
+              >
+                {gateError}
+              </div>
+            )}
+
+            <div>
+              <label htmlFor="settings-gate-password" className="block text-xs font-semibold text-[#542719] dark:text-[#FFE47A]">
+                Masukkan Password Pengaturan
+              </label>
+              <input
+                id="settings-gate-password"
+                type="password"
+                autoComplete="off"
+                autoFocus
+                required
+                value={gatePassword}
+                onChange={(e) => setGatePassword(e.target.value)}
+                placeholder="Masukkan password akses..."
+                className={`${INPUT_CLASS} font-mono`}
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={verifyingGate}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#C62828] py-2.5 text-sm font-semibold text-white hover:bg-[#8E1B1B] disabled:opacity-60"
+            >
+              <Unlock className="w-4 h-4" />
+              {verifyingGate ? 'Memverifikasi...' : 'Buka Pengaturan'}
+            </button>
+          </form>
+        </div>
+      </motion.div>
+    );
+  }
+
   return (
     <div className="space-y-6 min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -932,6 +1122,14 @@ export const SettingsManager: React.FC = () => {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={handleLockSettings}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#542719]/25 bg-[#24100A] px-3.5 py-2 text-xs font-semibold text-[#FFE47A] hover:bg-[#3A1B11]"
+          >
+            <Lock className="w-3.5 h-3.5" />
+            Kunci Pengaturan
+          </button>
           <button
             type="button"
             onClick={handleSeedDemo}
@@ -1125,6 +1323,59 @@ export const SettingsManager: React.FC = () => {
           >
             <Save className="w-4 h-4" />
             Simpan Pengaturan Sistem
+          </button>
+        </form>
+      )}
+
+      {/* Password Pengaturan Security Section */}
+      {!usesEnvOverride && (
+        <form
+          onSubmit={handleChangeGatePassword}
+          className="rounded-2xl border border-[#542719]/12 bg-white p-5 sm:p-6 space-y-4 dark:border-[#FFC928]/15 dark:bg-[#231610]"
+        >
+          <div className="flex items-center gap-2">
+            <KeyRound className="w-4 h-4 text-[#C62828] dark:text-[#FFC928]" />
+            <h2 className="font-display text-sm font-bold text-[#33231D] dark:text-[#FFF8E8]">
+              Keamanan Akses Menu Pengaturan
+            </h2>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="s-newpin" className="block text-xs font-semibold text-[#542719] dark:text-[#FFE47A]">
+                Password Pengaturan Baru (min. 4 karakter)
+              </label>
+              <input
+                id="s-newpin"
+                type="password"
+                minLength={4}
+                value={newGatePassword}
+                onChange={(e) => setNewGatePassword(e.target.value)}
+                placeholder="Kosongkan jika tidak ingin diubah"
+                className={`${INPUT_CLASS} font-mono`}
+              />
+            </div>
+            <div>
+              <label htmlFor="s-confpin" className="block text-xs font-semibold text-[#542719] dark:text-[#FFE47A]">
+                Konfirmasi Password Pengaturan Baru
+              </label>
+              <input
+                id="s-confpin"
+                type="password"
+                minLength={4}
+                value={confirmGatePassword}
+                onChange={(e) => setConfirmGatePassword(e.target.value)}
+                placeholder="Ulangi password baru"
+                className={`${INPUT_CLASS} font-mono`}
+              />
+            </div>
+          </div>
+          <button
+            type="submit"
+            disabled={changingPin || !newGatePassword.trim()}
+            className="inline-flex items-center gap-2 rounded-lg bg-[#542719] px-4 py-2 text-xs font-semibold text-[#FFF8E8] hover:bg-[#3c1b11] disabled:opacity-50 dark:bg-[#FFC928] dark:text-[#24100A]"
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            {changingPin ? 'Menyimpan...' : 'Perbarui Password Pengaturan'}
           </button>
         </form>
       )}
@@ -1406,3 +1657,4 @@ export const SettingsManager: React.FC = () => {
     </div>
   );
 };
+

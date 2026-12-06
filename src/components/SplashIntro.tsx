@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { motion } from 'motion/react';
+import { resolveAssetUrl } from '../utils/api.ts';
 
 interface SplashIntroProps {
   onComplete: () => void;
@@ -46,7 +47,7 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({ onComplete }) => {
             className="relative overflow-hidden rounded-full border-4 border-[#542719] dark:border-[#FFC928] bg-[#FFC928] p-1 shadow-xl"
           >
             <img
-              src="/assets/aistudio/WhatsApp_Image_2026-11-28_at_13.20.27_fd28f513.jpeg"
+              src={resolveAssetUrl('/assets/aistudio/WhatsApp_Image_2026-11-28_at_13.20.27_fd28f513.jpeg')}
               alt="Logo Resmi Special Ayam Kremes Rempah Wekker's"
               className="h-40 w-40 rounded-full object-cover sm:h-48 sm:w-48"
               referrerPolicy="no-referrer"

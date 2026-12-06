@@ -15,7 +15,8 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { apiFetch, toWhatsAppUrl } from '../utils/api.ts';
+import { AnimatePresence, motion } from 'motion/react';
+import { apiFetch, resolveAssetUrl, toWhatsAppUrl } from '../utils/api.ts';
 import { formatDateID, formatDateTimeID, formatRupiah } from '../shared/loyalty.ts';
 import type { PointSettingsRule } from '../shared/loyalty.ts';
 import type {
@@ -157,7 +158,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({ onLogout }) => {
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-2.5 min-w-0">
             <img
-              src="/assets/aistudio/WhatsApp_Image_2026-11-28_at_13.20.27_fd28f513.jpeg"
+              src={resolveAssetUrl('/assets/aistudio/WhatsApp_Image_2026-11-28_at_13.20.27_fd28f513.jpeg')}
               alt="Wekker's"
               className="h-9 w-9 rounded-full border border-[#542719] dark:border-[#FFC928] object-cover shrink-0"
               referrerPolicy="no-referrer"
@@ -232,7 +233,14 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({ onLogout }) => {
               <div className="h-56 animate-pulse rounded-2xl bg-white/80 dark:bg-[#1F130F]" />
             </div>
           ) : (
-            <>
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={tab}
+                initial={{ opacity: 0, x: 18 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -14 }}
+                transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+              >
               {tab === 'beranda' && (
                 <div className="space-y-6">
                   {/* Greeting + 3 KPI Summary */}
@@ -513,9 +521,9 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({ onLogout }) => {
                             <div>
                               <div className="aspect-[16/9] w-full overflow-hidden bg-white dark:bg-[#140C09]">
                                 <img
-                                  src={rw.image}
+                                  src={resolveAssetUrl(rw.image)}
                                   alt={rw.rewardName}
-                                  className="h-full w-full object-cover"
+                                  className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
                                   referrerPolicy="no-referrer"
                                 />
                               </div>
@@ -609,9 +617,9 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({ onLogout }) => {
                       <article key={pr.id} className="overflow-hidden rounded-2xl border border-[#542719]/12 bg-white dark:border-[#FFC928]/15 dark:bg-[#1F130F]">
                         <div className="aspect-[16/9] w-full overflow-hidden bg-[#FFF8E8] dark:bg-[#291913]">
                           <img
-                            src={pr.image}
+                            src={resolveAssetUrl(pr.image)}
                             alt={pr.title}
-                            className="h-full w-full object-cover"
+                            className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
                             referrerPolicy="no-referrer"
                           />
                         </div>
@@ -758,7 +766,8 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({ onLogout }) => {
                   </div>
                 </section>
               )}
-            </>
+              </motion.div>
+            </AnimatePresence>
           )}
         </main>
       </div>

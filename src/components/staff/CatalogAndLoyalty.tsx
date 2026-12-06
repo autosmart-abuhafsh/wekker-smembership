@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Pencil, Plus, Save, SlidersHorizontal, X } from 'lucide-react';
-import { apiFetch } from '../../utils/api.ts';
+import { apiFetch, resolveAssetUrl } from '../../utils/api.ts';
 import { formatDateTimeID, formatRupiah, type PointSettingsRule } from '../../shared/loyalty.ts';
 import type { MemberRecord, PointHistoryRecord, ProductItem, UserRole } from '../../types.ts';
 
@@ -104,8 +104,8 @@ export const ProductManager: React.FC<{ role: UserRole }> = ({ role }) => {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {products.map((p) => (
             <div key={p.id} className="overflow-hidden rounded-2xl border border-[#542719]/12 bg-white dark:border-[#FFC928]/15 dark:bg-[#1F130F] flex flex-col">
-              <div className="aspect-[4/3] w-full bg-[#FFF8E8] dark:bg-[#291913]">
-                <img src={p.image} alt={p.productName} className="h-full w-full object-cover" referrerPolicy="no-referrer" />
+              <div className="aspect-[4/3] w-full overflow-hidden bg-[#FFF8E8] dark:bg-[#291913]">
+                <img src={resolveAssetUrl(p.image)} alt={p.productName} className="h-full w-full object-cover transition-transform duration-300 hover:scale-105" referrerPolicy="no-referrer" />
               </div>
               <div className="flex flex-1 flex-col justify-between p-4">
                 <div>

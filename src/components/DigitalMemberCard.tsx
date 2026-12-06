@@ -14,7 +14,9 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
 import { buildMemberCardPdfFilename, formatDateID, formatRupiah } from '../shared/loyalty.ts';
+import { resolveAssetUrl } from '../utils/api.ts';
 import type { MemberRecord } from '../types.ts';
 
 interface DigitalMemberCardProps {
@@ -155,7 +157,9 @@ export const DigitalMemberCard: React.FC<DigitalMemberCardProps> = ({ member, co
     ctx.fill();
 
     try {
-      const logo = await loadCanvasImage('/assets/aistudio/WhatsApp_Image_2026-11-28_at_13.20.27_fd28f513.jpeg');
+      const logo = await loadCanvasImage(
+        resolveAssetUrl('/assets/aistudio/WhatsApp_Image_2026-11-28_at_13.20.27_fd28f513.jpeg'),
+      );
       ctx.save();
       ctx.beginPath();
       ctx.arc(104, 76, 47, 0, Math.PI * 2);
@@ -492,7 +496,7 @@ export const DigitalMemberCard: React.FC<DigitalMemberCardProps> = ({ member, co
 
   const renderFrontCard = (isLarge = false) => (
     <div
-      className="relative overflow-hidden rounded-2xl border border-[#542719]/30 dark:border-[#FFC928]/35 bg-gradient-to-br from-[#FFE47A] via-[#FFC928] to-[#E2A114] text-[#24100A] shadow-xl"
+      className="card-sheen-hover relative overflow-hidden rounded-2xl border border-[#542719]/30 dark:border-[#FFC928]/35 bg-gradient-to-br from-[#FFE47A] via-[#FFC928] to-[#E2A114] text-[#24100A] shadow-xl transition-shadow duration-300 hover:shadow-2xl"
       data-testid="digital-card-front"
     >
       {/* Bespoke geometric rempah / batik guilloche SVG watermark */}
@@ -518,7 +522,7 @@ export const DigitalMemberCard: React.FC<DigitalMemberCardProps> = ({ member, co
           <div className="flex items-center gap-3 min-w-0">
             <div className="rounded-full p-0.5 bg-gradient-to-tr from-[#FFC928] to-[#FFE47A] shrink-0 shadow-md">
               <img
-                src="/assets/aistudio/WhatsApp_Image_2026-11-28_at_13.20.27_fd28f513.jpeg"
+                src={resolveAssetUrl('/assets/aistudio/WhatsApp_Image_2026-11-28_at_13.20.27_fd28f513.jpeg')}
                 alt="Logo Wekker's"
                 className={`${isLarge ? 'h-14 w-14' : 'h-11 w-11 sm:h-12 sm:w-12'} rounded-full object-cover border border-[#24100A]`}
                 referrerPolicy="no-referrer"
@@ -727,7 +731,17 @@ export const DigitalMemberCard: React.FC<DigitalMemberCardProps> = ({ member, co
   return (
     <div className="space-y-4">
       {/* Interactive Front / Back Card Surface */}
-      <div>{flipped ? renderBackCard(false) : renderFrontCard(false)}</div>
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={flipped ? 'back' : 'front'}
+          initial={{ opacity: 0, rotateY: flipped ? -14 : 14, scale: 0.985 }}
+          animate={{ opacity: 1, rotateY: 0, scale: 1 }}
+          exit={{ opacity: 0, rotateY: flipped ? 14 : -14, scale: 0.985 }}
+          transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+        >
+          {flipped ? renderBackCard(false) : renderFrontCard(false)}
+        </motion.div>
+      </AnimatePresence>
 
       {/* Action Toolbar */}
       <div className="no-print flex flex-wrap items-center gap-2">

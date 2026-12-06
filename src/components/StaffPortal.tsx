@@ -20,6 +20,8 @@ import {
   UtensilsCrossed,
   X,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { resolveAssetUrl } from '../utils/api.ts';
 import type { AuthUser, MemberRecord } from '../types.ts';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
 import { ThemeToggle } from './ThemeToggle.tsx';
@@ -102,7 +104,7 @@ export const StaffPortal: React.FC<StaffPortalProps> = ({ user, onLogout }) => {
               {sidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
             <img
-              src="/assets/aistudio/WhatsApp_Image_2026-11-28_at_13.20.27_fd28f513.jpeg"
+              src={resolveAssetUrl('/assets/aistudio/WhatsApp_Image_2026-11-28_at_13.20.27_fd28f513.jpeg')}
               alt="Logo Wekker's"
               className="h-9 w-9 rounded-full border border-[#542719] dark:border-[#FFC928] object-cover shrink-0"
               referrerPolicy="no-referrer"
@@ -220,32 +222,42 @@ export const StaffPortal: React.FC<StaffPortalProps> = ({ user, onLogout }) => {
             </button>
           </div>
 
-          {section === 'dashboard' && <OwnerDashboard />}
-          {section === 'members' && (
-            <MemberDatabase role={user.role} onStartTransactionForMember={handleStartTransaction} />
-          )}
-          {section === 'card_verify' && (
-            <MemberVerifyView
-              onStartTransaction={handleStartTransaction}
-              onGoRedemptions={() => setSection('redemptions')}
-            />
-          )}
-          {section === 'transactions' && (
-            <TransactionManager
-              role={user.role}
-              preselectedMember={preselectedMember}
-              onClearPreselected={() => setPreselectedMember(null)}
-            />
-          )}
-          {section === 'products' && <ProductManager role={user.role} />}
-          {section === 'loyalty' && <LoyaltyManager role={user.role} />}
-          {section === 'rewards' && <RewardManager role={user.role} />}
-          {section === 'redemptions' && <RedemptionManager />}
-          {section === 'promotions' && <PromotionManager role={user.role} />}
-          {section === 'reports' && <ReportsManager />}
-          {section === 'admins' && <AdminManager />}
-          {section === 'logs' && <ActivityLogsView />}
-          {section === 'settings' && <SettingsManager />}
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={section}
+              initial={{ opacity: 0, x: 18 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -12 }}
+              transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+            >
+              {section === 'dashboard' && <OwnerDashboard />}
+              {section === 'members' && (
+                <MemberDatabase role={user.role} onStartTransactionForMember={handleStartTransaction} />
+              )}
+              {section === 'card_verify' && (
+                <MemberVerifyView
+                  onStartTransaction={handleStartTransaction}
+                  onGoRedemptions={() => setSection('redemptions')}
+                />
+              )}
+              {section === 'transactions' && (
+                <TransactionManager
+                  role={user.role}
+                  preselectedMember={preselectedMember}
+                  onClearPreselected={() => setPreselectedMember(null)}
+                />
+              )}
+              {section === 'products' && <ProductManager role={user.role} />}
+              {section === 'loyalty' && <LoyaltyManager role={user.role} />}
+              {section === 'rewards' && <RewardManager role={user.role} />}
+              {section === 'redemptions' && <RedemptionManager />}
+              {section === 'promotions' && <PromotionManager role={user.role} />}
+              {section === 'reports' && <ReportsManager />}
+              {section === 'admins' && <AdminManager />}
+              {section === 'logs' && <ActivityLogsView />}
+              {section === 'settings' && <SettingsManager />}
+            </motion.div>
+          </AnimatePresence>
         </main>
       </div>
     </div>

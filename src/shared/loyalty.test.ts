@@ -11,6 +11,7 @@ import {
   generateTransactionCode,
   isValidIndonesianPhone,
   normalizeIndonesianPhone,
+  resolveRelativeAssetPath,
   validateAppsScriptUrl,
 } from './loyalty.ts';
 
@@ -164,4 +165,16 @@ test('buildMemberCardPdfFilename sanitizes member codes cleanly', () => {
   assert.equal(buildMemberCardPdfFilename(''), 'Kartu-Member-MEMBER.pdf');
 });
 
-
+test('resolveRelativeAssetPath safely resolves paths for GitHub Pages subpaths and relative bases', () => {
+  assert.equal(
+    resolveRelativeAssetPath('/assets/aistudio/logo.jpeg', './'),
+    './assets/aistudio/logo.jpeg',
+  );
+  assert.equal(
+    resolveRelativeAssetPath('/src/assets/images/menu.jpg', '/wekker-smembership/'),
+    '/wekker-smembership/src/assets/images/menu.jpg',
+  );
+  assert.equal(resolveRelativeAssetPath('https://cdn.example.com/a.png', './'), 'https://cdn.example.com/a.png');
+  assert.equal(resolveRelativeAssetPath('data:image/png;base64,abc', './'), 'data:image/png;base64,abc');
+  assert.equal(resolveRelativeAssetPath('', './'), '');
+});
