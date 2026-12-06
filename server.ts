@@ -79,9 +79,11 @@ function mapUser(u: {
 
 app.get('/api/auth/bootstrap-status', (_req, res) => {
   const owner = db.prepare("SELECT id FROM users WHERE role = 'owner' LIMIT 1").get();
+  const member = db.prepare('SELECT id FROM members LIMIT 1').get();
   const hasPasscodeEnv = Boolean(process.env.OWNER_BOOTSTRAP_PASSCODE?.trim());
   res.json({
     ownerClaimed: Boolean(owner),
+    hasMembers: Boolean(member),
     hasPasscodeEnv,
   });
 });
@@ -2085,9 +2087,17 @@ app.get('/api/backup/export', requireAuth, requireRole('owner', 'admin'), requir
   res.send(JSON.stringify(payload, null, 2));
 });
 
-app.post('/api/admin/seed-demo', requireAuth, requireRole('owner', 'admin'), requireSettingsUnlock, (_req, res) => {
+app.post('/api/admin/seed-demo', requireAuth, requireRole('owner', 'admin'), requireSettingsUnlock, (req, res) => {
   try {
-    const result = seedDemoDataset({ includeAccounts: false });
+    const rawDemoPassword = typeof req.body?.demoPassword === 'string' ? req.body.demoPassword.trim() : '';
+    if (rawDemoPassword && (rawDemoPassword.length < 6 || rawDemoPassword.length > 64)) {
+      return res.status(400).json({ error: 'Password akun demo opsional harus 6–64 karakter.' });
+    }
+    const result = seedDemoDataset({
+      includeAccounts: false,
+      staffPassword: rawDemoPassword || undefined,
+      memberPassword: rawDemoPassword || undefined,
+    });
     if (result.skipped) {
       return res.status(409).json({ error: result.reason || 'Data demo sudah ada.' });
     }

@@ -26,9 +26,16 @@ const INPUT_CLASS =
 const EASE_OUT = [0.16, 1, 0.3, 1] as const;
 
 export const AuthViews: React.FC<AuthViewsProps> = ({ mode, onSwitchMode, onBackLanding, onSuccess }) => {
-  const [bootstrap, setBootstrap] = useState<{ ownerClaimed: boolean; hasPasscodeEnv: boolean }>({
+  const [bootstrap, setBootstrap] = useState<{
+    ownerClaimed: boolean;
+    hasMembers: boolean;
+    hasPasscodeEnv: boolean;
+    loaded: boolean;
+  }>({
     ownerClaimed: true,
+    hasMembers: true,
     hasPasscodeEnv: false,
+    loaded: false,
   });
   const [backendAvailable, setBackendAvailable] = useState<boolean>(true);
   const [authTab, setAuthTab] = useState<'login' | 'claim_owner'>('login');
@@ -60,8 +67,12 @@ export const AuthViews: React.FC<AuthViewsProps> = ({ mode, onSwitchMode, onBack
 
   useEffect(() => {
     setError(null);
-    setAuthTab('login');
-  }, [mode]);
+    if (mode === 'login_owner' && bootstrap.loaded && !bootstrap.ownerClaimed) {
+      setAuthTab('claim_owner');
+    } else {
+      setAuthTab('login');
+    }
+  }, [mode, bootstrap.loaded, bootstrap.ownerClaimed]);
 
   useEffect(() => {
     apiFetch<{ ok?: boolean }>('/api/health')
@@ -72,10 +83,15 @@ export const AuthViews: React.FC<AuthViewsProps> = ({ mode, onSwitchMode, onBack
         setBackendAvailable(false);
       });
 
-    apiFetch<{ ownerClaimed: boolean; hasPasscodeEnv: boolean }>('/api/auth/bootstrap-status')
+    apiFetch<{ ownerClaimed: boolean; hasMembers?: boolean; hasPasscodeEnv: boolean }>('/api/auth/bootstrap-status')
       .then((res) => {
         if (typeof res?.ownerClaimed === 'boolean') {
-          setBootstrap(res);
+          setBootstrap({
+            ownerClaimed: res.ownerClaimed,
+            hasMembers: Boolean(res.hasMembers),
+            hasPasscodeEnv: Boolean(res.hasPasscodeEnv),
+            loaded: true,
+          });
         }
       })
       .catch(() => {});
@@ -299,13 +315,15 @@ export const AuthViews: React.FC<AuthViewsProps> = ({ mode, onSwitchMode, onBack
                 transition={{ duration: 0.45, ease: EASE_OUT }}
                 className="space-y-5"
               >
-                {isOwnerMode && !bootstrap.ownerClaimed && (
+                {isOwnerMode && bootstrap.loaded && !bootstrap.ownerClaimed && (
                   <div className="rounded-xl border border-[#FFC928] bg-[#FFC928]/20 p-4 dark:bg-[#FFC928]/10">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
-                        <p className="text-sm font-bold text-[#542719] dark:text-[#FFC928]">Pengaturan Awal Pemilik Usaha</p>
+                        <p className="text-sm font-bold text-[#542719] dark:text-[#FFC928]">
+                          Belum Ada Akun Owner Terdaftar
+                        </p>
                         <p className="text-xs text-[#33231D]/80 dark:text-[#F5E6D3]/80">
-                          Belum ada akun Owner terdaftar. Aktifkan akun Owner utama Anda sekarang.
+                          Buat WhatsApp/Email &amp; Password Owner utama Anda di bawah ini untuk mulai masuk ke Backoffice dan Pengaturan.
                         </p>
                       </div>
                       <button
@@ -317,7 +335,33 @@ export const AuthViews: React.FC<AuthViewsProps> = ({ mode, onSwitchMode, onBack
                         className="inline-flex items-center gap-1.5 rounded-lg bg-[#542719] px-3 py-2 text-xs font-semibold text-[#FFF8E8] hover:bg-[#3d1c12] dark:bg-[#FFC928] dark:text-[#24100A] whitespace-nowrap shrink-0"
                       >
                         <KeyRound className="w-3.5 h-3.5" />
-                        {authTab === 'login' ? 'Aktivasi Akun Owner' : 'Kembali ke Login'}
+                        {authTab === 'login' ? 'Aktivasi Akun Owner' : 'Buka Form Login'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {isMemberLoginMode && backendAvailable && bootstrap.loaded && !bootstrap.hasMembers && (
+                  <div className="rounded-xl border border-[#FFC928] bg-[#FFC928]/20 p-4 dark:bg-[#FFC928]/10">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-bold text-[#542719] dark:text-[#FFC928]">
+                          Belum Ada Akun Member di Database
+                        </p>
+                        <p className="text-xs text-[#33231D]/80 dark:text-[#F5E6D3]/80">
+                          Daftar mandiri sekarang untuk langsung mendapatkan Kartu Member QR, atau aktifkan Owner lalu muat Data Demo di menu Pengaturan.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setError(null);
+                          onSwitchMode('register');
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#C62828] px-3 py-2 text-xs font-semibold text-white hover:bg-[#8E1B1B] whitespace-nowrap shrink-0"
+                      >
+                        <UserPlus className="w-3.5 h-3.5" />
+                        Daftar Member Baru
                       </button>
                     </div>
                   </div>

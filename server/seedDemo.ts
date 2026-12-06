@@ -24,6 +24,15 @@ export interface DemoSeedOptions {
   includeAccounts?: boolean;
 }
 
+export interface CreatedDemoAccount {
+  role: 'owner' | 'admin' | 'kasir' | 'customer';
+  name: string;
+  phone: string;
+  email: string | null;
+  memberCode?: string;
+  password: string;
+}
+
 export function seedDemoDataset(options: DemoSeedOptions = {}) {
   initDatabase();
 
@@ -38,6 +47,7 @@ export function seedDemoDataset(options: DemoSeedOptions = {}) {
   const staffPw = options.staffPassword || crypto.randomBytes(6).toString('base64url');
   const memberPw = options.memberPassword || crypto.randomBytes(6).toString('base64url');
   const includeAccounts = options.includeAccounts !== false;
+  const createdAccounts: CreatedDemoAccount[] = [];
 
   const products = db.prepare('SELECT id, product_name, price FROM products ORDER BY id ASC').all() as Array<{
     id: number;
@@ -68,6 +78,13 @@ export function seedDemoDataset(options: DemoSeedOptions = {}) {
         )
         .run("H. Ahmad Wekker's", 'owner@wekkers.id', '081111222333', hashPassword(ownerPw), isoDaysAgo(120, 9));
       ownerId = Number(info.lastInsertRowid);
+      createdAccounts.push({
+        role: 'owner',
+        name: "H. Ahmad Wekker's",
+        phone: '081111222333',
+        email: 'owner@wekkers.id',
+        password: ownerPw,
+      });
     } else {
       throw new Error('Akun Owner belum aktif.');
     }
@@ -83,6 +100,13 @@ export function seedDemoDataset(options: DemoSeedOptions = {}) {
         )
         .run('Rina Kusuma', 'admin@wekkers.id', '081222333444', hashPassword(staffPw), isoDaysAgo(110, 9));
       adminId = Number(info.lastInsertRowid);
+      createdAccounts.push({
+        role: 'admin',
+        name: 'Rina Kusuma',
+        phone: '081222333444',
+        email: 'admin@wekkers.id',
+        password: staffPw,
+      });
     }
 
     const existingKasir = db.prepare("SELECT id FROM users WHERE phone = '081333444555'").get() as { id: number } | undefined;
@@ -96,6 +120,13 @@ export function seedDemoDataset(options: DemoSeedOptions = {}) {
         )
         .run('Bagus Pratama', 'kasir@wekkers.id', '081333444555', hashPassword(staffPw), isoDaysAgo(105, 9));
       kasirId = Number(info.lastInsertRowid);
+      createdAccounts.push({
+        role: 'kasir',
+        name: 'Bagus Pratama',
+        phone: '081333444555',
+        email: 'kasir@wekkers.id',
+        password: staffPw,
+      });
     }
 
     const demoMembers = [
@@ -202,6 +233,14 @@ export function seedDemoDataset(options: DemoSeedOptions = {}) {
         )
         .run(memberCode, uid, m.name, m.phone, m.email, m.gender, m.birthDate, m.address, joinIso, nextQrToken());
       memberIds.push(Number(mInfo.lastInsertRowid));
+      createdAccounts.push({
+        role: 'customer',
+        name: m.name,
+        phone: m.phone,
+        email: m.email,
+        memberCode,
+        password: memberPw,
+      });
     }
 
     // Helper for point balance tracking
@@ -371,6 +410,7 @@ export function seedDemoDataset(options: DemoSeedOptions = {}) {
       skipped: false,
       membersCreated: demoMembers.length,
       transactionsCreated: txBlueprints.length,
+      createdAccounts,
     };
   } catch (err) {
     try {

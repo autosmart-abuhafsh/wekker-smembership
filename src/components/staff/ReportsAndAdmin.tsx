@@ -741,6 +741,14 @@ export const SettingsManager: React.FC = () => {
   const [confirmGatePassword, setConfirmGatePassword] = useState('');
   const [changingPin, setChangingPin] = useState(false);
 
+  // Demo seed helper state
+  const [showDemoPanel, setShowDemoPanel] = useState(false);
+  const [demoPasswordInput, setDemoPasswordInput] = useState('');
+  const [seedingDemo, setSeedingDemo] = useState(false);
+  const [createdDemoAccounts, setCreatedDemoAccounts] = useState<
+    Array<{ role: string; name: string; phone: string; email: string | null; memberCode?: string; password: string }>
+  >([]);
+
   // Google Apps Script database integration state
   const [appsConfig, setAppsConfig] = useState<AppsScriptConfig | null>(null);
   const [webAppUrl, setWebAppUrl] = useState('');
@@ -909,19 +917,44 @@ export const SettingsManager: React.FC = () => {
     }
   };
 
-  const handleSeedDemo = async () => {
+  const handleSeedDemo = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     if (!unlockToken) return;
     setError(null);
+    setNotice(null);
+    const trimmedDemoPw = demoPasswordInput.trim();
+    if (trimmedDemoPw && (trimmedDemoPw.length < 6 || trimmedDemoPw.length > 64)) {
+      setError('Password akun demo harus 6–64 karakter (atau kosongkan agar dibuat acak otomatis).');
+      return;
+    }
+    setSeedingDemo(true);
     try {
-      const res = await apiFetch<{ membersCreated?: number; transactionsCreated?: number }>('/api/admin/seed-demo', {
+      const res = await apiFetch<{
+        membersCreated?: number;
+        transactionsCreated?: number;
+        createdAccounts?: Array<{
+          role: string;
+          name: string;
+          phone: string;
+          email: string | null;
+          memberCode?: string;
+          password: string;
+        }>;
+      }>('/api/admin/seed-demo', {
         method: 'POST',
         headers: { 'X-Settings-Token': unlockToken },
+        body: JSON.stringify({ demoPassword: trimmedDemoPw || undefined }),
       });
+      setCreatedDemoAccounts(Array.isArray(res.createdAccounts) ? res.createdAccounts : []);
+      setShowDemoPanel(false);
+      setDemoPasswordInput('');
       setNotice(
         `Data demo berhasil dimuat (${res.membersCreated ?? 8} member dan ${res.transactionsCreated ?? 20} transaksi simulasi).`,
       );
     } catch (err: any) {
       handleLockedResponse(err, (m) => setError(m || 'Data demo sudah tersedia atau gagal dimuat.'));
+    } finally {
+      setSeedingDemo(false);
     }
   };
 
@@ -1132,7 +1165,7 @@ export const SettingsManager: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={handleSeedDemo}
+            onClick={() => setShowDemoPanel((v) => !v)}
             className="inline-flex items-center gap-1.5 rounded-lg border border-[#542719]/20 bg-white px-4 py-2 text-xs font-semibold text-[#542719] hover:bg-[#FFF8E8] dark:border-[#FFC928]/25 dark:bg-[#231610] dark:text-[#FFE47A] dark:hover:bg-[#311E16]"
           >
             Muat Data Demo
@@ -1148,6 +1181,47 @@ export const SettingsManager: React.FC = () => {
         </div>
       </div>
 
+      {showDemoPanel && (
+        <form
+          onSubmit={handleSeedDemo}
+          className="rounded-2xl border border-[#FFC928]/45 bg-[#FFF8E8] p-4 sm:p-5 space-y-3 dark:border-[#FFC928]/25 dark:bg-[#2A1B14]"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-sm font-bold text-[#542719] dark:text-[#FFE47A]">
+                Muat 8 Akun Member Demo &amp; Staf Simulasi
+              </p>
+              <p className="text-xs text-[#33231D]/75 dark:text-[#F8EFE4]/75">
+                Tentukan password untuk akun demo yang akan dibuat (min. 6 karakter), atau kosongkan untuk dibuat otomatis oleh server.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={demoPasswordInput}
+              onChange={(e) => setDemoPasswordInput(e.target.value)}
+              placeholder="Contoh password akun demo (min. 6 karakter)"
+              className="flex-1 min-w-[220px] rounded-lg border border-[#542719]/20 bg-white px-3 py-2 text-sm text-[#33231D] focus:border-[#C62828] focus:outline-none dark:border-[#FFC928]/25 dark:bg-[#1B100C] dark:text-[#F8EFE4]"
+            />
+            <button
+              type="submit"
+              disabled={seedingDemo}
+              className="rounded-lg bg-[#C62828] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8E1B1B] disabled:opacity-60"
+            >
+              {seedingDemo ? 'Memuat...' : 'Buat Data Demo Sekarang'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowDemoPanel(false)}
+              className="rounded-lg border border-[#542719]/20 px-3 py-2 text-xs font-semibold text-[#542719] dark:border-[#FFC928]/20 dark:text-[#F8EFE4]"
+            >
+              Batal
+            </button>
+          </div>
+        </form>
+      )}
+
       {notice && (
         <div
           role="status"
@@ -1162,6 +1236,59 @@ export const SettingsManager: React.FC = () => {
           className="rounded-xl border border-[#C62828]/30 bg-[#C62828]/10 px-4 py-3 text-sm text-[#8E1B1B] dark:border-red-500/30 dark:bg-red-950/50 dark:text-red-300"
         >
           {error}
+        </div>
+      )}
+
+      {createdDemoAccounts.length > 0 && (
+        <div className="rounded-2xl border border-[#218838]/30 bg-white p-5 space-y-3 dark:border-emerald-500/30 dark:bg-[#231610]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-base font-bold text-[#33231D] dark:text-[#FFF8E8]">
+                Daftar ID &amp; Password Akun Demo yang Baru Dibuat
+              </h2>
+              <p className="text-xs text-[#33231D]/70 dark:text-[#F8EFE4]/70">
+                Catat detail login di bawah ini (ditampilkan sekali saja setelah muat data demo).
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCreatedDemoAccounts([])}
+              className="text-xs font-semibold text-[#542719]/70 hover:text-[#C62828] dark:text-[#FFE47A]/70"
+            >
+              Tutup
+            </button>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-[#542719]/12 text-[#542719]/75 dark:border-[#FFC928]/15 dark:text-[#FFE47A]/80">
+                  <th className="py-2 pr-3 font-semibold">Peran</th>
+                  <th className="py-2 pr-3 font-semibold">Nama</th>
+                  <th className="py-2 pr-3 font-semibold">ID Login (WhatsApp / Email)</th>
+                  <th className="py-2 font-semibold">Password</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#542719]/10 dark:divide-[#FFC928]/10">
+                {createdDemoAccounts.map((acc) => (
+                  <tr key={`${acc.role}-${acc.phone}`}>
+                    <td className="py-2 pr-3 font-semibold uppercase text-[#C62828] dark:text-[#FFC928]">
+                      {acc.role === 'customer' ? 'Member' : acc.role}
+                    </td>
+                    <td className="py-2 pr-3 text-[#33231D] dark:text-[#F8EFE4]">
+                      {acc.name} {acc.memberCode ? `(${acc.memberCode})` : ''}
+                    </td>
+                    <td className="py-2 pr-3 font-mono text-[#33231D] dark:text-[#F8EFE4]">
+                      {acc.phone}
+                      {acc.email ? ` / ${acc.email}` : ''}
+                    </td>
+                    <td className="py-2 font-mono font-semibold text-[#218838] dark:text-emerald-300">
+                      {acc.password}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
