@@ -198,6 +198,8 @@ export function initDatabase() {
     loyalMinSpend: '250000',
     settings_pin_hash:
       'd6387fce93e3d54cb9ac6339c8ada779:391eb5b23fcb85bc63ac8817dc514ab03adf2b625bfa695376c3a99d353554acc0bd92329b094cb2cf81e405fd1a8a6b908ff9b58dea20cc1a97d1b2f3362829',
+    admin_pin_hash:
+      'efbbf386d3edc881ceacd90d71e88433:6cf2469bb4087c56d1985fd1311f17997567f933e7de6ba4a371d0d0f5e6b3b1d26f0187e3ad9daea78870101aba3adc0d63409dd148430a441e708a9b7b760c',
   };
 
   const insertSetting = db.prepare(`

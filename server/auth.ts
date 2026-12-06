@@ -219,24 +219,32 @@ export function verifyConstantTimeText(input: string, expected: string): boolean
   return crypto.timingSafeEqual(a, b);
 }
 
-interface SettingsUnlockPayload {
-  scope: 'settings_unlock';
+interface ScopedUnlockPayload {
+  scope: 'settings_unlock' | 'admin_unlock';
   uid: number;
   exp: number;
 }
 
-export function signSettingsUnlockToken(uid: number, ttlMs = 1000 * 60 * 30): string {
-  const payload: SettingsUnlockPayload = {
-    scope: 'settings_unlock',
+function signScopedUnlockToken(
+  scope: 'settings_unlock' | 'admin_unlock',
+  uid: number,
+  ttlMs = 1000 * 60 * 30,
+): string {
+  const payload: ScopedUnlockPayload = {
+    scope,
     uid,
     exp: Date.now() + ttlMs,
   };
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const sig = crypto.createHmac('sha256', getSigningSecret()).update(`settings:${encoded}`).digest('base64url');
+  const sig = crypto.createHmac('sha256', getSigningSecret()).update(`${scope}:${encoded}`).digest('base64url');
   return `${encoded}.${sig}`;
 }
 
-export function verifySettingsUnlockToken(token: string, expectedUid: number): boolean {
+function verifyScopedUnlockToken(
+  token: string,
+  expectedUid: number,
+  expectedScope: 'settings_unlock' | 'admin_unlock',
+): boolean {
   if (!token || typeof token !== 'string') return false;
   const dotIdx = token.indexOf('.');
   if (dotIdx <= 0) return false;
@@ -246,7 +254,7 @@ export function verifySettingsUnlockToken(token: string, expectedUid: number): b
 
   const expectedSig = crypto
     .createHmac('sha256', getSigningSecret())
-    .update(`settings:${encoded}`)
+    .update(`${expectedScope}:${encoded}`)
     .digest('base64url');
   const sigBuf = Buffer.from(sig);
   const expectedBuf = Buffer.from(expectedSig);
@@ -255,14 +263,30 @@ export function verifySettingsUnlockToken(token: string, expectedUid: number): b
   }
 
   try {
-    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as SettingsUnlockPayload;
-    if (!parsed || parsed.scope !== 'settings_unlock') return false;
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as ScopedUnlockPayload;
+    if (!parsed || parsed.scope !== expectedScope) return false;
     if (parsed.uid !== expectedUid) return false;
     if (typeof parsed.exp !== 'number' || Date.now() > parsed.exp) return false;
     return true;
   } catch {
     return false;
   }
+}
+
+export function signSettingsUnlockToken(uid: number, ttlMs = 1000 * 60 * 30): string {
+  return signScopedUnlockToken('settings_unlock', uid, ttlMs);
+}
+
+export function verifySettingsUnlockToken(token: string, expectedUid: number): boolean {
+  return verifyScopedUnlockToken(token, expectedUid, 'settings_unlock');
+}
+
+export function signAdminUnlockToken(uid: number, ttlMs = 1000 * 60 * 30): string {
+  return signScopedUnlockToken('admin_unlock', uid, ttlMs);
+}
+
+export function verifyAdminUnlockToken(token: string, expectedUid: number): boolean {
+  return verifyScopedUnlockToken(token, expectedUid, 'admin_unlock');
 }
 
 export function requireSettingsUnlock(req: AuthenticatedRequest, res: Response, next: NextFunction) {
@@ -274,6 +298,20 @@ export function requireSettingsUnlock(req: AuthenticatedRequest, res: Response, 
     return res.status(403).json({
       error: 'Masukkan password Pengaturan terlebih dahulu untuk mengakses fitur ini.',
       settingsLocked: true,
+    });
+  }
+  next();
+}
+
+export function requireAdminUnlock(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  if (!req.authUser) {
+    return res.status(401).json({ error: 'Autentikasi diperlukan.' });
+  }
+  const rawToken = String(req.headers['x-admin-token'] || '').trim();
+  if (!verifyAdminUnlockToken(rawToken, req.authUser.id)) {
+    return res.status(403).json({
+      error: 'Masukkan password Manajemen Akun terlebih dahulu untuk mengakses fitur ini.',
+      adminLocked: true,
     });
   }
   next();

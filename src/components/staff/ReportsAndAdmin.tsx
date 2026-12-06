@@ -377,90 +377,272 @@ export const ReportsManager: React.FC = () => {
 };
 
 export const AdminManager: React.FC = () => {
+  const [unlockToken, setUnlockToken] = useState<string | null>(null);
+  const [usesEnvOverride, setUsesEnvOverride] = useState(false);
+  const [gatePassword, setGatePassword] = useState('');
+  const [verifyingGate, setVerifyingGate] = useState(false);
+  const [gateError, setGateError] = useState<string | null>(null);
+
   const [staff, setStaff] = useState<AuthUser[]>([]);
   const [showAdd, setShowAdd] = useState(false);
   const [resetTarget, setResetTarget] = useState<AuthUser | null>(null);
   const [newPassword, setNewPassword] = useState('');
   const [form, setForm] = useState({ name: '', phone: '', email: '', role: 'kasir', password: '' });
+  const [newGatePassword, setNewGatePassword] = useState('');
+  const [confirmGatePassword, setConfirmGatePassword] = useState('');
+  const [changingPin, setChangingPin] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const loadStaff = useCallback(async () => {
+  const handleLockedResponse = (err: any) => {
+    if (err?.status === 403) {
+      setUnlockToken(null);
+      setStaff([]);
+      setGateError(err.message || 'Sesi kunci Manajemen Akun berakhir. Masukkan password kembali.');
+      return true;
+    }
+    return false;
+  };
+
+  const loadStaff = useCallback(async (token: string) => {
     try {
-      const res = await apiFetch<{ staff: AuthUser[] }>('/api/staff');
+      const res = await apiFetch<{ staff: AuthUser[] }>('/api/staff', {
+        headers: { 'X-Admin-Token': token },
+      });
       setStaff(res.staff);
     } catch (err: any) {
-      setError(err.message);
+      if (err?.status === 403) {
+        setUnlockToken(null);
+        setGateError(err.message || 'Sesi kunci Manajemen Akun berakhir. Masukkan password kembali.');
+      } else {
+        setError(err.message);
+      }
     }
   }, []);
 
   useEffect(() => {
-    loadStaff();
-  }, [loadStaff]);
+    if (unlockToken) {
+      loadStaff(unlockToken);
+    }
+  }, [unlockToken, loadStaff]);
+
+  const handleVerifyGate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setGateError(null);
+    if (!gatePassword.trim()) {
+      setGateError('Masukkan password Manajemen Akun terlebih dahulu.');
+      return;
+    }
+    setVerifyingGate(true);
+    try {
+      const res = await apiFetch<{ unlocked: boolean; unlockToken: string; usesEnvOverride?: boolean }>(
+        '/api/staff/verify-password',
+        {
+          method: 'POST',
+          body: JSON.stringify({ password: gatePassword.trim() }),
+        },
+      );
+      setUnlockToken(res.unlockToken);
+      setUsesEnvOverride(Boolean(res.usesEnvOverride));
+      setGatePassword('');
+    } catch (err: any) {
+      setGateError(err.message || 'Password Manajemen Akun tidak sesuai.');
+    } finally {
+      setVerifyingGate(false);
+    }
+  };
+
+  const handleLockAdmin = () => {
+    setUnlockToken(null);
+    setStaff([]);
+    setShowAdd(false);
+    setResetTarget(null);
+    setNotice(null);
+    setError(null);
+    setGateError(null);
+  };
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!unlockToken) return;
     setError(null);
     try {
-      await apiFetch('/api/staff', { method: 'POST', body: JSON.stringify(form) });
+      await apiFetch('/api/staff', {
+        method: 'POST',
+        headers: { 'X-Admin-Token': unlockToken },
+        body: JSON.stringify(form),
+      });
       setNotice(`Akun staf ${form.name} (${form.role}) berhasil dibuat.`);
       setShowAdd(false);
       setForm({ name: '', phone: '', email: '', role: 'kasir', password: '' });
-      await loadStaff();
+      await loadStaff(unlockToken);
     } catch (err: any) {
-      setError(err.message);
+      if (!handleLockedResponse(err)) setError(err.message);
     }
   };
 
   const handleToggleStatus = async (u: AuthUser) => {
+    if (!unlockToken) return;
     setError(null);
     try {
       await apiFetch(`/api/staff/${u.id}`, {
         method: 'PUT',
+        headers: { 'X-Admin-Token': unlockToken },
         body: JSON.stringify({ status: u.status === 'active' ? 'inactive' : 'active' }),
       });
-      await loadStaff();
+      await loadStaff(unlockToken);
     } catch (err: any) {
-      setError(err.message);
+      if (!handleLockedResponse(err)) setError(err.message);
     }
   };
 
   const handleResetPw = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!resetTarget) return;
+    if (!resetTarget || !unlockToken) return;
     setError(null);
     try {
       await apiFetch(`/api/staff/${resetTarget.id}/reset-password`, {
         method: 'POST',
+        headers: { 'X-Admin-Token': unlockToken },
         body: JSON.stringify({ newPassword }),
       });
       setNotice(`Password untuk ${resetTarget.name} berhasil direset.`);
       setResetTarget(null);
       setNewPassword('');
     } catch (err: any) {
-      setError(err.message);
+      if (!handleLockedResponse(err)) setError(err.message);
     }
   };
+
+  const handleChangeAccessPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!unlockToken) return;
+    setError(null);
+    setNotice(null);
+    const trimmed = newGatePassword.trim();
+    if (trimmed.length < 4 || trimmed.length > 64) {
+      setError('Password Manajemen Akun baru minimal 4 karakter.');
+      return;
+    }
+    if (trimmed !== confirmGatePassword.trim()) {
+      setError('Konfirmasi password Manajemen Akun baru tidak cocok.');
+      return;
+    }
+    setChangingPin(true);
+    try {
+      await apiFetch('/api/staff/access-password', {
+        method: 'PUT',
+        headers: { 'X-Admin-Token': unlockToken },
+        body: JSON.stringify({ newPassword: trimmed }),
+      });
+      setNewGatePassword('');
+      setConfirmGatePassword('');
+      setNotice('Password akses menu Manajemen Admin berhasil diperbarui.');
+    } catch (err: any) {
+      if (!handleLockedResponse(err)) setError(err.message);
+    } finally {
+      setChangingPin(false);
+    }
+  };
+
+  if (!unlockToken) {
+    return (
+      <motion.div
+        initial={{ opacity: 0, x: 24 }}
+        animate={{ opacity: 1, x: 0 }}
+        transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+        className="mx-auto max-w-lg py-6 sm:py-10"
+      >
+        <div
+          data-testid="admin-password-gate"
+          className="overflow-hidden rounded-2xl border border-[#542719]/15 bg-white shadow-lg dark:border-[#FFC928]/20 dark:bg-[#231610]"
+        >
+          <div className="bg-gradient-to-r from-[#24100A] via-[#3A1B11] to-[#542719] px-6 py-5 text-[#FFF8E8] border-b-2 border-[#FFC928]">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FFC928]/20 text-[#FFC928]">
+                <Lock className="w-5 h-5" />
+              </div>
+              <div>
+                <h1 className="font-display text-lg font-extrabold text-[#FFE47A]">
+                  Verifikasi Password Manajemen Akun
+                </h1>
+                <p className="text-xs text-[#F5E6D3]/80">
+                  Menu Manajemen Admin &amp; Kasir dilindungi password keamanan sebelum mengelola akun staf.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <form onSubmit={handleVerifyGate} className="space-y-4 p-6">
+            {gateError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-[#C62828]/30 bg-[#C62828]/10 px-4 py-3 text-sm font-medium text-[#8E1B1B] dark:border-red-500/30 dark:bg-red-950/50 dark:text-red-300"
+              >
+                {gateError}
+              </div>
+            )}
+
+            <div>
+              <label htmlFor="admin-gate-password" className="block text-xs font-semibold text-[#542719] dark:text-[#FFE47A]">
+                Masukkan Password Manajemen Akun
+              </label>
+              <input
+                id="admin-gate-password"
+                type="password"
+                autoComplete="off"
+                autoFocus
+                required
+                value={gatePassword}
+                onChange={(e) => setGatePassword(e.target.value)}
+                placeholder="Masukkan password akses..."
+                className={`${INPUT_CLASS} font-mono`}
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={verifyingGate}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#C62828] py-2.5 text-sm font-semibold text-white hover:bg-[#8E1B1B] disabled:opacity-60"
+            >
+              <Unlock className="w-4 h-4" />
+              {verifyingGate ? 'Memverifikasi...' : 'Buka Manajemen Akun'}
+            </button>
+          </form>
+        </div>
+      </motion.div>
+    );
+  }
 
   return (
     <div className="space-y-5 min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-extrabold text-[#33231D] dark:text-[#FFF8E8]">
-            Manajemen Admin & Kasir
+            Manajemen Admin &amp; Kasir
           </h1>
           <p className="text-sm text-[#33231D]/75 dark:text-[#F8EFE4]/70">
             Kelola akun staf restoran, peran akses, status aktif, dan reset password.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowAdd(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#C62828] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8E1B1B]"
-        >
-          <Plus className="w-4 h-4" />
-          Tambah Admin / Kasir
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={handleLockAdmin}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#542719]/25 bg-[#24100A] px-3.5 py-2 text-xs font-semibold text-[#FFE47A] hover:bg-[#3A1B11]"
+          >
+            <Lock className="w-3.5 h-3.5" />
+            Kunci Manajemen Akun
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowAdd(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#C62828] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8E1B1B]"
+          >
+            <Plus className="w-4 h-4" />
+            Tambah Admin / Kasir
+          </button>
+        </div>
       </div>
 
       {notice && (
@@ -669,6 +851,62 @@ export const AdminManager: React.FC = () => {
             </form>
           </div>
         </div>
+      )}
+
+      {!usesEnvOverride && (
+        <form
+          onSubmit={handleChangeAccessPin}
+          className="rounded-2xl border border-[#542719]/12 bg-white p-5 space-y-4 dark:border-[#FFC928]/15 dark:bg-[#231610]"
+        >
+          <div>
+            <h2 className="font-display text-base font-bold text-[#33231D] dark:text-[#FFF8E8]">
+              Keamanan Akses Menu Manajemen Akun
+            </h2>
+            <p className="text-xs text-[#33231D]/70 dark:text-[#F8EFE4]/70">
+              Ubah password yang diminta setiap kali membuka menu Manajemen Admin.
+            </p>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="admin-new-pin" className="block text-xs font-semibold text-[#542719] dark:text-[#FFE47A]">
+                Password Baru (min. 4 karakter)
+              </label>
+              <input
+                id="admin-new-pin"
+                type="password"
+                minLength={4}
+                maxLength={64}
+                value={newGatePassword}
+                onChange={(e) => setNewGatePassword(e.target.value)}
+                placeholder="Masukkan password baru"
+                className={`${INPUT_CLASS} font-mono`}
+              />
+            </div>
+            <div>
+              <label htmlFor="admin-confirm-pin" className="block text-xs font-semibold text-[#542719] dark:text-[#FFE47A]">
+                Konfirmasi Password Baru
+              </label>
+              <input
+                id="admin-confirm-pin"
+                type="password"
+                minLength={4}
+                maxLength={64}
+                value={confirmGatePassword}
+                onChange={(e) => setConfirmGatePassword(e.target.value)}
+                placeholder="Ulangi password baru"
+                className={`${INPUT_CLASS} font-mono`}
+              />
+            </div>
+          </div>
+          <button
+            type="submit"
+            disabled={changingPin}
+            className="inline-flex items-center gap-2 rounded-lg border border-[#542719]/25 bg-[#542719] px-4 py-2 text-xs font-semibold text-[#FFF8E8] hover:bg-[#3A1B11] disabled:opacity-60 dark:border-[#FFC928]/25 dark:bg-[#FFC928] dark:text-[#24100A]"
+          >
+            <KeyRound className="w-4 h-4" />
+            {changingPin ? 'Menyimpan...' : 'Perbarui Password Manajemen Akun'}
+          </button>
+        </form>
       )}
     </div>
   );

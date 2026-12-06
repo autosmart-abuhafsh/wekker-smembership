@@ -8,11 +8,13 @@ import { db, initDatabase, logActivity } from './server/db.ts';
 import {
   clearSessionCookie,
   hashPassword,
+  requireAdminUnlock,
   requireAuth,
   requireRole,
   requireSettingsUnlock,
   resolveOptionalAuthUser,
   setSessionCookie,
+  signAdminUnlockToken,
   signSessionToken,
   signSettingsUnlockToken,
   verifyConstantTimeText,
@@ -1895,7 +1897,53 @@ app.get('/api/analytics', requireAuth, requireRole('owner', 'admin'), (req, res)
 
 // ---------- STAFF MANAGEMENT, LOGS, SETTINGS & BACKUP (OWNER ONLY) ----------
 
-app.get('/api/staff', requireAuth, requireRole('owner'), (_req, res) => {
+app.post('/api/staff/verify-password', requireAuth, requireRole('owner'), (req: AuthenticatedRequest, res) => {
+  const actor = req.authUser!;
+  const rawPassword = String(req.body?.password || '').trim();
+  if (!rawPassword) {
+    return res.status(400).json({ error: 'Masukkan password Manajemen Akun.' });
+  }
+
+  const envPin = process.env.ADMIN_ACCESS_PASSWORD?.trim();
+  let matched = false;
+  if (envPin) {
+    matched = verifyConstantTimeText(rawPassword, envPin);
+  } else {
+    const storedHash = readSettingValue('admin_pin_hash');
+    matched = storedHash ? verifyPassword(rawPassword, storedHash) : false;
+  }
+
+  if (!matched) {
+    return res.status(403).json({ error: 'Password Manajemen Akun tidak sesuai.' });
+  }
+
+  logActivity(actor.id, actor.name, actor.role, 'Akses Manajemen Admin', `${actor.name} membuka menu Manajemen Admin.`);
+  const unlockToken = signAdminUnlockToken(actor.id);
+  return res.json({
+    unlocked: true,
+    unlockToken,
+    expiresInSeconds: 1800,
+    usesEnvOverride: Boolean(envPin),
+  });
+});
+
+app.put('/api/staff/access-password', requireAuth, requireRole('owner'), requireAdminUnlock, (req: AuthenticatedRequest, res) => {
+  const actor = req.authUser!;
+  if (process.env.ADMIN_ACCESS_PASSWORD?.trim()) {
+    return res.status(400).json({
+      error: 'Password Manajemen Akun dikunci melalui variabel lingkungan server ADMIN_ACCESS_PASSWORD.',
+    });
+  }
+  const newPassword = String(req.body?.newPassword || '').trim();
+  if (newPassword.length < 4 || newPassword.length > 64) {
+    return res.status(400).json({ error: 'Password Manajemen Akun baru harus 4–64 karakter.' });
+  }
+  upsertSettingValue('admin_pin_hash', hashPassword(newPassword));
+  logActivity(actor.id, actor.name, actor.role, 'Ubah Password Manajemen Admin', `${actor.name} memperbarui password akses Manajemen Admin.`);
+  return res.json({ ok: true });
+});
+
+app.get('/api/staff', requireAuth, requireRole('owner'), requireAdminUnlock, (_req, res) => {
   const staff = db
     .prepare("SELECT id, name, email, phone, role, status, created_at FROM users WHERE role IN ('owner', 'admin', 'kasir') ORDER BY id ASC")
     .all()
@@ -1903,7 +1951,7 @@ app.get('/api/staff', requireAuth, requireRole('owner'), (_req, res) => {
   res.json({ staff });
 });
 
-app.post('/api/staff', requireAuth, requireRole('owner'), (req: AuthenticatedRequest, res) => {
+app.post('/api/staff', requireAuth, requireRole('owner'), requireAdminUnlock, (req: AuthenticatedRequest, res) => {
   const owner = req.authUser!;
   const { name, phone, email, role, password } = req.body || {};
   const cleanName = String(name || '').trim();
@@ -1935,7 +1983,7 @@ app.post('/api/staff', requireAuth, requireRole('owner'), (req: AuthenticatedReq
   res.status(201).json({ staff: mapUser(created) });
 });
 
-app.put('/api/staff/:id', requireAuth, requireRole('owner'), (req: AuthenticatedRequest, res) => {
+app.put('/api/staff/:id', requireAuth, requireRole('owner'), requireAdminUnlock, (req: AuthenticatedRequest, res) => {
   const owner = req.authUser!;
   const id = Number(req.params.id);
   const existing = db.prepare('SELECT * FROM users WHERE id = ?').get(id) as any;
@@ -1954,7 +2002,7 @@ app.put('/api/staff/:id', requireAuth, requireRole('owner'), (req: Authenticated
   res.json({ staff: mapUser(updated) });
 });
 
-app.post('/api/staff/:id/reset-password', requireAuth, requireRole('owner'), (req: AuthenticatedRequest, res) => {
+app.post('/api/staff/:id/reset-password', requireAuth, requireRole('owner'), requireAdminUnlock, (req: AuthenticatedRequest, res) => {
   const owner = req.authUser!;
   const id = Number(req.params.id);
   const newPassword = String(req.body?.newPassword || '');
@@ -2198,7 +2246,11 @@ async function callAppsScriptEndpoint<T = Record<string, any>>(
 }
 
 function buildAppsScriptSnapshot() {
-  const settingsRows = db.prepare("SELECT setting_key, setting_value, updated_at FROM settings WHERE setting_key NOT IN ('appsScriptSecret', 'settings_pin_hash')").all();
+  const settingsRows = db
+    .prepare(
+      "SELECT setting_key, setting_value, updated_at FROM settings WHERE setting_key NOT IN ('appsScriptSecret', 'settings_pin_hash', 'admin_pin_hash')",
+    )
+    .all();
   const pointSettingsRows = db.prepare('SELECT * FROM point_settings').all();
   const members = getEnrichedMembers().map((m) => ({
     id: m.id,
